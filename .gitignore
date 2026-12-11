@@ -1,0 +1,18 @@
+# Maven build output
+target/
+*.class
+
+# Local env and secrets
+.env
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# OS
+.DS_Store
+
+# Large downloaded or generated data (OSM extracts, routing graphs)
+data/raw/
+data/graphs/
