@@ -16,3 +16,4 @@ target/
 # Large downloaded or generated data (OSM extracts, routing graphs)
 data/raw/
 data/graphs/
+.jqwik-database

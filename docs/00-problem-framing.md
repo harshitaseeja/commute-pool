@@ -63,6 +63,8 @@ A full prior-art write-up goes into `docs/case-studies/`.
 | **Time window** | How early or late a pickup ETA may be relative to the leave time |
 | **Booking** | A rider's claim on N seats over the interval [pickup, drop) of a trip |
 | **Stoppable point** | A point on the route where a car may stop. In v1, every point (§6.4). |
+| **Car share** | How much of the rider's progress towards the destination the car does, rather than their own walk (§6.2) |
+| **Trip PIN** | A 4-digit code the rider tells the driver on boarding; proves they got in (§8.4) |
 
 ## 5. Functional scope (v1)
 
@@ -70,13 +72,16 @@ A full prior-art write-up goes into `docs/case-studies/`.
 - Enter start A, destination B and departure time; choose one of the **alternative routes**; set seats.
 - Seat count is **fixed once published**.
 - Press **Start trip** when leaving. This turns on live location for booked riders.
+- Enter the rider's **trip PIN** when they get in (§8.4).
 - Mark a rider as **no-show** after the grace period at their pickup.
 
 **Rider**
 - First search asks only **start, destination and leave time**. Everything else uses optimistic defaults.
 - After the first results, the rider can tweak **time window, pickup radius and minimum match %**.
-- Each offer shows: pickup point and walking distance, **driver ETA at pickup (one time, not a range)**,
-  drop point, distance left to the destination, match %. A map shows the drop point and destination together.
+- Each offer shows: pickup point, **driver ETA at pickup (one time, not a range)**, drop point and
+  three numbers side by side: **match %, km left to the destination, walk in metres**. A map shows
+  the drop point and destination together.
+- Offers are listed best first by a rank score that penalises a long walk for a short ride (§6.2).
 - Book **one or more seats instantly**.
 - After the driver starts: live driver position (§8.3) and an **Open in Google Maps** button for a real traffic estimate.
 - Call or text the driver between Start and drop.
@@ -84,11 +89,15 @@ A full prior-art write-up goes into `docs/case-studies/`.
 ## 6. Matching rules
 
 ### 6.1 Pickup
-A trip can pick up a rider when **at least one stoppable point on its route** satisfies all three:
+A trip can pick up a rider when **at least one stoppable point on its route** satisfies all four:
 
 1. it is within the rider's pickup radius, **measured along a walking route**, not a straight line;
 2. the rider can get there in time: leave time + walk time vs the driver's ETA at that point, inside the time window;
-3. it comes before a valid drop point on the route (pickup offset < drop offset), which also rules out drivers going the other way.
+3. it comes before a valid drop point on the route (pickup offset < drop offset) that passes the
+   match rules of §6.2, which also rules out drivers going the other way. A pickup is only
+   chosen if such a drop exists after it: the matcher tries pickups in preference order and takes
+   the first that leads to a real offer;
+4. the driver isn't due there before the rider could possibly arrive (search time + walk).
 
 The straight-line circle is used only as a cheap first filter. A walking route is never shorter
 than the straight line, so the filter can't drop a real match; the exact walking check removes the false ones.
@@ -104,9 +113,30 @@ naturally penalised by this formula.
 
 - `d(drop, destination)` is the **straight-line distance** in v1. It can be optimistic (e.g. a
   drop point across Bellandur lake); the map view of drop point and destination is the honest
-  correction. Distance is computed behind one function, so switching to road distance later
-  doesn't touch matching.
-- The best drop point for a pickup is the point after it that minimises `d(drop, destination)`.
+  correction. Distance is computed behind one port (`DistanceToDestination`), so switching to
+  road distance later doesn't touch matching.
+- The best drop point for a pickup is the point after it that minimises `d(drop, destination)`,
+  **among the points the car still has seats to reach** (§7).
+
+**The walking problem, and what we do about it (decided after the industry review).** The formula
+gives credit for walking: walk 700 m towards the destination, ride 50 m, and it says 75%. Waze
+found the ratio of walking to riding was one of its strongest signals for whether a carpool
+actually happens ([case study](case-studies/industry-carpool-practices.md), §2). So:
+
+1. **Show three numbers, not one:** match %, km left, walk metres. The rider judges.
+2. **Filter:** the drop must be closer to the destination than the pickup, and the **car share**
+   must be at least 50%:
+   ```
+   car share = (d(pickup, destination) − d(drop, destination)) / (d(start, destination) − d(drop, destination))
+   ```
+   i.e. of all the progress the rider makes, at least half comes from the car. The 700 m walk /
+   50 m ride case has a car share of ~7% and is dropped.
+3. **Rank** by `match × ride / (walk + ride)`: how close the car gets you, discounted by how much
+   of your own movement is on foot. No tuned weights; a placeholder to revisit with the match-rate
+   metric (§14).
+
+Quick Ride's match % is two-sided (the driver also sees how much of their route is shared). That
+matters for cost-sharing, which is out of scope, so we keep ours one-sided.
 
 ### 6.3 Time
 - The rider enters a **leave time** (from home). There is no "arrive by" in v1.
@@ -119,25 +149,32 @@ naturally penalised by this formula.
 - **Any point on the route is a stoppable point.** `canStopAt(point)` exists and always returns
   true. OSM tags (`bridge`, `tunnel`, `highway=motorway`, `layer`) can switch it on later.
 - **One result per trip.** If the route passes the rider's area more than once (e.g. an ORR
-  U-turn), v1 takes the pickup with the shortest walk. A proper solution is an open problem.
+  U-turn), v1 takes the shortest walk **among pickups that lead to a valid offer**. Pickup order
+  is a swappable strategy; a proper rule is an open problem.
 
 ## 7. Seats and booking
 
 - A booking holds `seats` over the **half-open interval `[pickup, drop)`**. A rider dropped at
   Silk Board and another picked up at Silk Board don't overlap, so the seat is reused.
-- **Booking algorithm:** lock the trip row (`SELECT … FOR UPDATE`), load its active bookings, find
-  the busiest point within the new interval, and insert if `busiest + requested ≤ capacity`.
-  A plain row lock is right here because contention is per trip (a handful of riders), unlike
-  project 1's single hot SKU.
-- The check is one pure domain function, `fits(bookings, interval, seats, capacity)`, unit- and property-tested.
-- **Every booking has a status from day one.** v1 writes `CONFIRMED` and `NO_SHOW`. Which statuses
-  occupy a seat is decided by one predicate, so later features add statuses, not algorithms:
-  `CANCELLED` (cancellations), `PENDING` with an expiry (driver approval, like project 1's lease).
+- Intervals are stored as **route-point indices**, not metres, so "dropped where the next rider
+  is picked up" is an exact integer comparison (ADR-0002).
+- **Booking algorithm:** lock the trip row (`SELECT … FOR UPDATE` with a `lock_timeout`), load its
+  bookings **after** taking the lock in the same transaction, find the busiest point within the new
+  interval, and insert if `busiest + requested ≤ capacity`. A plain row lock is right here because
+  contention is per trip (a handful of riders), unlike project 1's single hot SKU.
+- The check lives in the **`Trip` aggregate** (`trip.book(...)`), which owns its bookings and
+  capacity, so the locked row and the seat rule are the same object (ADR-0002). Unit- and property-tested.
+- **Every booking has a status from day one.** v1 writes `CONFIRMED` and `NO_SHOW`. Whether a
+  booking holds a seat is asked as `occupiesSeatAt(now)`, so later features add statuses, not
+  algorithms: `CANCELLED` (cancellations), `PENDING` with an expiry (driver approval, like project
+  1's lease). The lock is never held while a lease is pending.
 - **Instant booking.** No driver approval in v1.
 - **Multi-seat bookings** allowed.
 - **Capacity can't change** after publishing.
 - **No cancellations in v1**; the model supports them.
 - **Booking always re-checks.** Search results may be stale; the booking path never trusts them.
+- **Booking is idempotent.** The client sends a booking id it generated; a retry after a timeout
+  returns the existing booking instead of booking twice (ADR-0002).
 
 ## 8. ETAs and live trips
 
@@ -156,9 +193,21 @@ replace it with a learned factor.
 
 ### 8.3 After the driver presses Start
 - The driver's phone shares its GPS position; booked riders see it live.
-- **Privacy zone:** within **500 m of the driver's starting point**, riders get only
-  "Driver has started · arriving in ~N min". The server drops positions inside the zone before
-  fan-out; the client never receives them.
+- **Privacy zone:** near the driver's starting point, riders get only "Driver has started ·
+  arriving in ~N min". The server drops positions inside the zone before fan-out; the client never
+  receives them.
+- **Hardening the zone** (decided after the industry review). Researchers found the hidden home
+  for up to 85% of Strava's privacy zones, using the distance data that leaks inside them
+  (Dhondt et al., 2022; [case study](case-studies/industry-carpool-practices.md), §7). A daily
+  commute from the same start is the worst case, so:
+  1. **Offset centre, varied radius:** the zone is centred a random distance from the real start,
+     with a radius of about 400–700 m. Both are drawn **once per driver** and kept, not per trip,
+     so averaging many commutes doesn't reveal the home.
+  2. **Trim the route line:** the part of the route inside the zone is cut before the route is
+     sent to riders, in search results and in the live view.
+  3. **Coarse countdown:** "~5 min", "~10 min", not minute by minute.
+  4. **Pickups inside the zone stay allowed** (the neighbours case). The pickup point itself is
+     shown to that rider, which reveals no more than they already see from the street.
 - **Open in Google Maps:** a free Maps URL from the driver's live position to the rider's pickup,
   with **0–1 waypoints** placed on the stretch where the driver's chosen route differs from the
   alternatives, so Google follows the same road. No Google API, no API key.
@@ -172,8 +221,12 @@ replace it with a learned factor.
 - **Driver doesn't start:** push nudge at the departure time; riders see "Driver hasn't started yet" after 5 minutes.
 - **Contact:** rider and driver see each other's **real phone numbers between Start and drop**.
   Production would use number masking (relay numbers), which costs money, so it is out under the zero-spend rule.
+- **Trip PIN:** each booking gets a 4-digit PIN. The rider tells it to the driver on boarding and
+  the driver enters it. That is proof the rider got in, which settles no-show disputes (Uber India
+  added the same PIN in 2020; case study §7). A wrong PIN is just rejected; no lockout in v1.
 - **Late rider:** the driver waits a fixed **~3 min grace period**, then can mark the rider **no-show**
-  (allowed only when the driver's GPS is at the pickup). v1 just records it; no penalty.
+  (allowed only when the driver's GPS is at the pickup, and never after a correct PIN). v1 just
+  records it; no penalty.
 
 ## 9. Scale
 
@@ -185,9 +238,13 @@ replace it with a learned factor.
 
 Back-of-envelope at Tier B:
 
-- **Space-time index:** H3 cells × 5-minute time slots. ~150 cells per trip at res 9 (cells
-  ~175 m across) gives ~15M index entries a day. Cells index trips; trips stay the source of truth;
-  seats stay out of the index.
+- **Search index, in order (ADR-0003):** (1) a naive scan of every trip in the time window;
+  (2) **PostGIS**: a GiST index on the route `LINESTRING`, `ST_DWithin` to the rider's start and
+  `ST_LineLocatePoint` for the position along the route, plus a B-tree on departure time;
+  (3) our own **H3 cells × 5-minute slots** only if a Tier B load test shows PostGIS can't keep up.
+  BlaBlaCar runs the first stage of its matching on PostGIS, and fixing that index cut its cost
+  34× (case study §8). For reference, the H3 option is ~150 cells per trip at res 9 (~175 m
+  across), ~15M entries a day. Whatever the index, trips stay the source of truth and seats stay out of it.
 - **Live location:** a few thousand trips in progress at peak, one position every ~10 s, so
   **~1–3k writes a second**, each fanned out to 1–3 booked riders.
 - **Skew matters more than volume.** Morning trips pile through Silk Board, the ORR and Hebbal;
@@ -236,11 +293,23 @@ Payments · ratings and KYC · chat · detours · driver approval · cancellatio
 multi-mode trip planning (bus or metro for the rest of the trip) · traffic APIs · recurring trips ·
 native app · number masking · visitor-as-driver in the demo · per-trip driver wait budget.
 
+**Real-world constraints we note but don't build for** (from the industry review, case study "Things we haven't thought of"):
+- **Legality in Karnataka.** In 2023 the state transport department questioned app-based
+  carpooling in private (white-board) cars, and two drivers were fined Rs 5,000 each. The minister
+  said there were no plans to ban carpooling, but apps must operate within the law. Our demo
+  takes no payments, so it stays clear; a real launch would need legal advice first.
+- **India's data protection law (DPDP).** The rules were notified in November 2025, with most
+  duties applying about 18 months later (around May 2027). We already collect little (no location
+  history, latest position only); a real launch would need consent, purpose and deletion flows.
+
 ## 13. Open problems
 
 Not decided on purpose. Each needs a proper look before we choose.
 
 1. **Route passes the rider's area twice** (ORR U-turns, loops): how to choose and score pickups.
+   Related, found in M0 tests: because the time window is measured from when the rider reaches
+   the pickup, a longer walk can turn a too-long wait into an acceptable one (see `docs/learnings.md`).
+   Should the rule prefer "short walk, leave later" instead?
 2. **Stoppable points:** how good Bengaluru's OSM tagging of flyovers and underpasses is.
 3. **Traffic factor:** the measured value, and whether one factor per time band is enough.
 4. **Caching settings tweaks:** search once with the loosest settings and filter locally when tightened?
@@ -258,4 +327,9 @@ The project 1 way: **build the naive version, break it with a load test, fix it 
 **M0 (naive):** matching domain (routes with offsets and ETAs, pickup rule, match %, `fits()`),
 search that **scans every trip in the time window** (no H3 index yet), instant booking, the
 simulator with offline routes, and a plain map page. Then a Tier B load test is expected to show
-the scan falling over, which is the measured reason for the H3 space-time index.
+the scan falling over, which is the measured reason for the PostGIS index; H3 only if PostGIS
+falls over in turn (ADR-0003).
+
+**What we measure, besides speed:** the **match rate**, the share of searches that return at
+least one bookable offer, broken down by the matcher's rejection reasons ("no route nearby",
+"car full", "not on time", …). A fast search that finds nothing is not a working product.
