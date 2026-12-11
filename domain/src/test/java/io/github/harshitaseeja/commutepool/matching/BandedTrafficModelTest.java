@@ -76,5 +76,7 @@ class BandedTrafficModelTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new BandedTrafficModel.Band(LocalTime.of(8, 0), LocalTime.of(8, 0), 1.2))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new BandedTrafficModel.Band(LocalTime.of(8, 0), LocalTime.of(9, 0), 3.0))
+                .as("above the cap search relies on").isInstanceOf(IllegalArgumentException.class);
     }
 }

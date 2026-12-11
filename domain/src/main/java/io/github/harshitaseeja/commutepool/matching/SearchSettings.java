@@ -20,12 +20,24 @@ import java.util.Objects;
 public record SearchSettings(double pickupRadiusMeters, Duration earlierBy, Duration laterBy,
                              double minMatch, int seats) {
 
+    /** Nobody walks further than this to a carpool; also bounds what one search can scan. */
+    public static final double MAX_RADIUS_METERS = 2_000;
+
+    /** The furthest a pickup may be before or after "leave time + walk". */
+    public static final Duration MAX_WINDOW = Duration.ofHours(2);
+
     public SearchSettings {
         Objects.requireNonNull(earlierBy, "earlierBy");
         Objects.requireNonNull(laterBy, "laterBy");
         Checks.finitePositive(pickupRadiusMeters, "pickup radius");
+        if (pickupRadiusMeters > MAX_RADIUS_METERS) {
+            throw new IllegalArgumentException("pickup radius above " + MAX_RADIUS_METERS + " m: " + pickupRadiusMeters);
+        }
         if (earlierBy.isNegative() || laterBy.isNegative()) {
             throw new IllegalArgumentException("time window must not be negative");
+        }
+        if (earlierBy.compareTo(MAX_WINDOW) > 0 || laterBy.compareTo(MAX_WINDOW) > 0) {
+            throw new IllegalArgumentException("time window above " + MAX_WINDOW.toMinutes() + " minutes either way");
         }
         if (!(minMatch >= 0 && minMatch <= 1)) {
             throw new IllegalArgumentException("minMatch must be in 0..1: " + minMatch);

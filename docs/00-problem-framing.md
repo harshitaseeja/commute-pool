@@ -173,6 +173,7 @@ matters for cost-sharing, which is out of scope, so we keep ours one-sided.
 - **Capacity can't change** after publishing.
 - **No cancellations in v1**; the model supports them.
 - **Booking always re-checks.** Search results may be stale; the booking path never trusts them.
+  Besides seats, it refuses a stretch whose pickup the driver has already passed (same ETA rule as search).
 - **Booking is idempotent.** The client sends a booking id it generated; a retry after a timeout
   returns the existing booking instead of booking twice (ADR-0002).
 
@@ -314,6 +315,8 @@ Not decided on purpose. Each needs a proper look before we choose.
 3. **Traffic factor:** the measured value, and whether one factor per time band is enough.
 4. **Caching settings tweaks:** search once with the loosest settings and filter locally when tightened?
 5. **Privacy beyond location:** what a search result reveals about the driver, and who can see which trips.
+   Found in the M0 review: search can return a pickup at route point 0, which is the driver's exact
+   start, to anyone who asks. The privacy zone (§8.3) must cover search results too, not just live positions.
 6. **Fairness of waiting:** every minute a driver waits for a late rider is paid by every later rider.
 7. **Driver wait budget and approval:** a per-trip wait that shifts later ETAs; a seat hold with a lease.
 8. **Road distance for the drop point** instead of straight line, and when it's worth the cost.
@@ -324,11 +327,20 @@ Not decided on purpose. Each needs a proper look before we choose.
 
 The project 1 way: **build the naive version, break it with a load test, fix it with a measured reason.**
 
-**M0 (naive):** matching domain (routes with offsets and ETAs, pickup rule, match %, `fits()`),
-search that **scans every trip in the time window** (no H3 index yet), instant booking, the
-simulator with offline routes, and a plain map page. Then a Tier B load test is expected to show
-the scan falling over, which is the measured reason for the PostGIS index; H3 only if PostGIS
-falls over in turn (ADR-0003).
+### Milestones
+
+| # | Milestone | Delivers |
+|---|---|---|
+| **M0** | Naive end to end | Matching domain; HTTP API on Postgres with the row-locked booking; search that **scans every trip in the time window**; offline route generation (GraphHopper); the seeded simulator (an API client); a plain map page. Ends with a **Tier B load test** expected to break the scan |
+| **M1** | Search that scales | PostGIS route index, justified by M0's numbers; load test again. H3 only if PostGIS falls over in turn (ADR-0003) |
+| **M2** | Live trips | Start trip, GPS ingest (~1–3k writes/s at Tier B), fan-out to booked riders (in-process, then Redis), privacy zone (live and in search results), Google Maps link, trip PIN, no-show, nudges; load test of the live path |
+| **M3** | Honest ETAs and walks | Measured traffic factor (experiment), real foot-routing adapter (live or precomputed H3 table), stop rules from OSM tags if the data allows |
+| **M4** | Public demo | Simulated "tomorrow", nightly reset, per-visitor cap, "watch a trip" replay, hosting (Oracle, fallback Render + Neon), Cloudflare Pages frontend, portfolio case study |
+| **M5** | Validate and look back | Failure injection, match-rate numbers, retrospective, the 10× / 100× (Tier C) design write-up |
+
+M3 and M4 can swap if a public demo is wanted sooner, with the naive walking and traffic models
+labelled as such. After M5, if wanted: cancellations, driver approval with a seat lease,
+visitor-as-driver, a native app. The model already leaves room for each.
 
 **What we measure, besides speed:** the **match rate**, the share of searches that return at
 least one bookable offer, broken down by the matcher's rejection reasons ("no route nearby",

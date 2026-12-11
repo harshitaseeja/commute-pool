@@ -1,0 +1,91 @@
+package io.github.harshitaseeja.commutepool.application;
+
+import io.github.harshitaseeja.commutepool.matching.DriverSchedule;
+import io.github.harshitaseeja.commutepool.matching.TrafficModel;
+import io.github.harshitaseeja.commutepool.rider.RiderId;
+import io.github.harshitaseeja.commutepool.trip.Booking;
+import io.github.harshitaseeja.commutepool.trip.BookingId;
+import io.github.harshitaseeja.commutepool.trip.SeatInterval;
+import io.github.harshitaseeja.commutepool.trip.Trip;
+import io.github.harshitaseeja.commutepool.trip.TripId;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * Use case: a rider books seats on a stretch of a trip, instantly (framing §7).
+ *
+ * <p>Search results may be stale, so this never trusts them: inside one transaction it locks the
+ * trip, re-reads its bookings, checks the driver hasn't passed the pickup, and books.
+ */
+public final class BookSeat {
+
+    /** What the rider sends. The booking id is chosen by the client, so retries are safe. */
+    public record Command(TripId tripId, BookingId bookingId, RiderId riderId, SeatInterval interval, int seats) {
+        public Command {
+            Objects.requireNonNull(tripId, "tripId");
+            Objects.requireNonNull(bookingId, "bookingId");
+            Objects.requireNonNull(riderId, "riderId");
+            Objects.requireNonNull(interval, "interval");
+        }
+    }
+
+    /** The booking, and whether this call created it (false for a retry of the same booking). */
+    public record Result(Booking booking, boolean created) {
+    }
+
+    private final Trips trips;
+    private final Transactions transactions;
+    private final TrafficModel traffic;
+    private final Clock clock;
+
+    public BookSeat(Trips trips, Transactions transactions, TrafficModel traffic, Clock clock) {
+        this.trips = Objects.requireNonNull(trips, "trips");
+        this.transactions = Objects.requireNonNull(transactions, "transactions");
+        this.traffic = Objects.requireNonNull(traffic, "traffic");
+        this.clock = Objects.requireNonNull(clock, "clock");
+    }
+
+    /**
+     * @throws TripNotFoundException                                         if there is no such trip
+     * @throws PickupPassedException                                         if the driver is already past the pickup
+     * @throws io.github.harshitaseeja.commutepool.trip.NoSeatsLeftException if the stretch is full
+     * @throws BookingIdInUseException                                       if the id belongs to another booking
+     * @throws TripBusyException                                             if the trip stayed locked too long
+     */
+    public Result book(Command command) {
+        return transactions.inTransaction(() -> {
+            Instant now = clock.instant();
+            // Lock first, then read the bookings: two riders for the last seat now take turns.
+            // Without the lock both read "1 seat free" and both insert (measured: 2-6 bookings
+            // for 1 seat in 10 of 10 runs; docs/experiments/001-last-seat-race.md).
+            Trip trip = trips.lockById(command.tripId(), now)
+                    .orElseThrow(() -> new TripNotFoundException(command.tripId()));
+            Optional<Booking> earlier = trip.bookings().stream().filter(b -> b.id().equals(command.bookingId())).findFirst();
+            if (earlier.isPresent()) {
+                return new Result(book(trip, command, now), false); // a retry: same booking, or refused if different
+            }
+            rejectIfPickupPassed(trip, command.interval(), now);
+            Booking booking = book(trip, command, now);
+            trips.addBooking(trip.id(), booking);
+            return new Result(booking, true);
+        });
+    }
+
+    private static Booking book(Trip trip, Command command, Instant now) {
+        return trip.book(command.bookingId(), command.riderId(), command.interval(), command.seats(), now);
+    }
+
+    /** Same ETA as search (departure + free-flow × traffic), so what search offers, booking accepts. */
+    private void rejectIfPickupPassed(Trip trip, SeatInterval interval, Instant now) {
+        if (interval.fromIndex() > trip.route().lastIndex()) {
+            return; // not on this route at all: Trip.book says so
+        }
+        Instant eta = DriverSchedule.of(trip, traffic).etaAt(trip.route().point(interval.fromIndex()));
+        if (eta.isBefore(now)) {
+            throw new PickupPassedException(trip.id(), interval.fromIndex());
+        }
+    }
+}

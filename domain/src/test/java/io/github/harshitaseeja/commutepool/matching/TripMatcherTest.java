@@ -189,7 +189,7 @@ class TripMatcherTest {
     }
 
     @ParameterizedTest
-    @ValueSource(doubles = {Double.NaN, 0.5, Double.POSITIVE_INFINITY})
+    @ValueSource(doubles = {Double.NaN, 0.5, 3.0, Double.POSITIVE_INFINITY})
     void refusesNonsenseFromTheTrafficPort(double nonsense) {
         TripMatcher matcher = TripMatcher.v1(StraightLineWalking.withDetour(1.0), departure -> nonsense);
 

@@ -1,0 +1,100 @@
+package io.github.harshitaseeja.commutepool.application;
+
+import io.github.harshitaseeja.commutepool.trip.Route;
+import io.github.harshitaseeja.commutepool.trip.StopPolicy;
+import io.github.harshitaseeja.commutepool.trip.Trip;
+import io.github.harshitaseeja.commutepool.trip.TripId;
+import io.github.harshitaseeja.commutepool.trip.Vertex;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Use case: a driver publishes a trip along a route they chose (framing §5).
+ *
+ * <p>The caller chooses the trip id, so publishing is idempotent: the simulator or a driver's app
+ * retrying after a timeout gets the same trip, not two.
+ */
+public final class PublishTrip {
+
+    /** Pickup and drop positions are this fine (framing §6, ADR-0002). */
+    public static final double ROUTE_SPACING_METERS = 50;
+
+    /**
+     * The longest drive on empty roads we accept. Search relies on it: with the worst traffic a
+     * model may report, no trip lasts longer than {@code MAX_FREE_FLOW × TrafficModel.MAX_FACTOR}.
+     */
+    public static final Duration MAX_FREE_FLOW = Duration.ofHours(2);
+
+    /**
+     * What the driver sends: the routing engine's polyline with free-flow times, when, how many seats.
+     * The departure is kept to the second: people plan in minutes, and the database stores less
+     * than nanoseconds, so a finer time wouldn't survive a round trip (and a retry would look different).
+     */
+    public record Command(TripId tripId, List<Vertex> route, Instant departure, int seats) {
+        public Command {
+            Objects.requireNonNull(tripId, "tripId");
+            departure = Objects.requireNonNull(departure, "departure").truncatedTo(ChronoUnit.SECONDS);
+            route = List.copyOf(route);
+        }
+    }
+
+    /** The trip, and whether this call created it (false for a retry of the same publish). */
+    public record Result(Trip trip, boolean created) {
+    }
+
+    private final Trips trips;
+    private final Transactions transactions;
+    private final StopPolicy stops;
+    private final Clock clock;
+
+    public PublishTrip(Trips trips, Transactions transactions, StopPolicy stops, Clock clock) {
+        this.trips = Objects.requireNonNull(trips, "trips");
+        this.transactions = Objects.requireNonNull(transactions, "transactions");
+        this.stops = Objects.requireNonNull(stops, "stops");
+        this.clock = Objects.requireNonNull(clock, "clock");
+    }
+
+    /**
+     * @throws IllegalArgumentException if the departure has passed, or the route or seats are invalid
+     * @throws TripIdInUseException     if the id is already used for a different trip
+     */
+    public Result publish(Command command) {
+        Instant now = clock.instant();
+        if (command.departure().isBefore(now)) {
+            throw new IllegalArgumentException("departure is in the past: " + command.departure());
+        }
+        Route route = Route.densify(command.route(), ROUTE_SPACING_METERS, stops);
+        if (route.freeFlowSeconds() > MAX_FREE_FLOW.toSeconds()) {
+            throw new IllegalArgumentException("route takes longer than " + MAX_FREE_FLOW.toMinutes()
+                    + " minutes on empty roads");
+        }
+        Trip trip = Trip.publish(command.tripId(), route, command.departure(), command.seats());
+        return transactions.inTransaction(() -> addUnlessRetry(trip, now));
+    }
+
+    /**
+     * Insert-if-absent first, so two identical publishes racing each other can't both insert: the
+     * second waits for the first to commit, writes nothing, and then compares.
+     */
+    private Result addUnlessRetry(Trip trip, Instant now) {
+        if (trips.addIfAbsent(trip)) {
+            return new Result(trip, true);
+        }
+        Trip existing = trips.findById(trip.id(), now).orElseThrow();
+        if (!samePublish(existing, trip)) {
+            throw new TripIdInUseException(trip.id());
+        }
+        return new Result(existing, false);
+    }
+
+    private static boolean samePublish(Trip a, Trip b) {
+        return a.departure().equals(b.departure())
+                && a.seatCapacity() == b.seatCapacity()
+                && a.route().points().equals(b.route().points());
+    }
+}

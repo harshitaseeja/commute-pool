@@ -28,7 +28,7 @@ public final class BandedTrafficModel implements TrafficModel {
             if (from.equals(to)) {
                 throw new IllegalArgumentException("band must not be empty: " + from + " .. " + to);
             }
-            Checks.finiteAtLeast(factor, 1, "factor");
+            requireTrafficFactor(factor, "factor");
         }
 
         boolean crossesMidnight() {
@@ -65,7 +65,7 @@ public final class BandedTrafficModel implements TrafficModel {
     public BandedTrafficModel(ZoneId zone, List<Band> bands, double defaultFactor) {
         this.zone = Objects.requireNonNull(zone, "zone");
         this.bands = List.copyOf(bands);
-        this.defaultFactor = Checks.finiteAtLeast(defaultFactor, 1, "default factor");
+        this.defaultFactor = requireTrafficFactor(defaultFactor, "default factor");
         rejectOverlaps(this.bands);
     }
 
@@ -77,6 +77,14 @@ public final class BandedTrafficModel implements TrafficModel {
                 .findFirst()
                 .map(Band::factor)
                 .orElse(defaultFactor);
+    }
+
+    private static double requireTrafficFactor(double factor, String name) {
+        Checks.finiteAtLeast(factor, 1, name);
+        if (factor > MAX_FACTOR) {
+            throw new IllegalArgumentException(name + " above " + MAX_FACTOR + ": " + factor);
+        }
+        return factor;
     }
 
     private static void rejectOverlaps(List<Band> bands) {

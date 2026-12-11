@@ -82,9 +82,11 @@ under concurrency is what matters.
   the route's points must never be re-densified after publishing (routes are immutable anyway).
 - **Bad / accepted risk:** loading a `Trip` loads its bookings. Search must filter trips by
   geometry and time *before* loading aggregates.
-- **For the persistence adapter:** `Trip` doesn't track which bookings are new or changed. The
-  repository saves bookings with an upsert keyed on booking id (`INSERT … ON CONFLICT (id) DO
-  UPDATE SET status = …`), which needs no diffing. If that gets awkward, add domain events then.
+- **For the persistence adapter:** `Trip` doesn't track which bookings are new or changed, so the
+  `Trips` port has explicit writes (`addIfAbsent(trip)`, `addBooking(tripId, booking)`) instead of
+  "save this trip". An earlier "upsert all bookings" design was dropped after review: a booking id
+  already used on another trip made the upsert write nothing while the client was told "201"
+  (ADR-0005). Status changes (no-shows) will get their own explicit write when that use case exists.
 - **Revisit when:** one trip regularly sees concurrent booking conflicts (then Option C), or we
   allow editing a published route.
 

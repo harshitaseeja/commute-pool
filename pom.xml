@@ -28,6 +28,8 @@
 
     <modules>
         <module>domain</module>
+        <module>application</module>
+        <module>app</module>
     </modules>
 
     <properties>
@@ -38,6 +40,16 @@
 
     <dependencyManagement>
         <dependencies>
+            <dependency>
+                <groupId>io.github.harshitaseeja</groupId>
+                <artifactId>domain</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.harshitaseeja</groupId>
+                <artifactId>application</artifactId>
+                <version>${project.version}</version>
+            </dependency>
             <dependency>
                 <groupId>net.jqwik</groupId>
                 <artifactId>jqwik</artifactId>

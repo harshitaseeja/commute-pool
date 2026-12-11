@@ -16,12 +16,15 @@ public record DriverSchedule(Instant departure, double trafficFactor) {
     public DriverSchedule {
         Objects.requireNonNull(departure, "departure");
         Checks.finiteAtLeast(trafficFactor, 1, "traffic factor");
+        if (trafficFactor > TrafficModel.MAX_FACTOR) {
+            throw new IllegalArgumentException("traffic factor above " + TrafficModel.MAX_FACTOR + ": " + trafficFactor);
+        }
     }
 
     /** The schedule for {@code trip}; refuses a nonsense factor from the traffic port. */
     public static DriverSchedule of(Trip trip, TrafficModel traffic) {
         double factor = traffic.factorFor(trip.departure());
-        if (!(factor >= 1) || Double.isInfinite(factor)) {
+        if (!(factor >= 1 && factor <= TrafficModel.MAX_FACTOR)) {
             throw new IllegalStateException("TrafficModel returned " + factor);
         }
         return new DriverSchedule(trip.departure(), factor);

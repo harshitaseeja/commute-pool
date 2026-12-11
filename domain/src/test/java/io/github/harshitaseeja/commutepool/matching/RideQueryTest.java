@@ -30,6 +30,16 @@ class RideQueryTest {
     }
 
     @Test
+    void settingsHaveUpperBoundsSoOneSearchCantScanEverything() {
+        SearchSettings d = SearchSettings.defaults();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> d.withRadius(SearchSettings.MAX_RADIUS_METERS + 1))
+                .isInstanceOf(IllegalArgumentException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> d.withWindow(Duration.ofMinutes(1), Duration.ofHours(3)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(d.withRadius(SearchSettings.MAX_RADIUS_METERS).pickupRadiusMeters()).isEqualTo(2_000);
+    }
+
+    @Test
     void neverOpensBeforeTheRiderCanGetThere() {
         // Searching at 02:58 for "leave at 03:00": the window would open at 02:50, but with a
         // 5-minute walk the rider can't be at the pickup before 03:03.

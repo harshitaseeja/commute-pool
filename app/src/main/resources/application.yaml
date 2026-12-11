@@ -1,0 +1,28 @@
+spring:
+  application:
+    name: commute-pool
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/commutepool}
+    username: ${DATABASE_USER:commutepool}
+    password: ${DATABASE_PASSWORD:commutepool}
+    hikari:
+      # Virtual threads let Tomcat accept thousands of requests at once, but Postgres serves a
+      # few dozen connections well. Requests queue for a connection briefly, then get a 503.
+      maximum-pool-size: ${DATABASE_POOL_SIZE:20}
+      connection-timeout: 2000
+      data-source-properties:
+        # No single query may run longer than this (the naive search scan included).
+        options: "-c statement_timeout=5000"
+  # Java 21+ virtual threads: one cheap thread per request instead of a small fixed pool.
+  threads:
+    virtual:
+      enabled: true
+
+server:
+  # Never expose stack traces beyond what our handler puts in a problem response.
+  error:
+    include-stacktrace: never
+
+commute-pool:
+  # How much longer than the straight line a walk is, until a foot-routing adapter exists (framing §11).
+  walking-detour-factor: 1.3

@@ -98,3 +98,56 @@ the pickup. If the nearest point means waiting 32 minutes (over the 30-minute li
 time, so the wait falls under 30. It follows our rules, but riders might prefer the short walk and
 leaving later. Recorded under open problem 1. Test:
 `MatcherTest.longerWalkCanCatchACarThatWouldMeanTooLongAWaitAtTheNearestPoint`.
+
+## Three modules, and why the transaction is a visible call
+`domain` (rules) ← `application` (use cases: the steps of a request) ← `app` (Spring: HTTP,
+Postgres). Each module's build forbids the frameworks of the next. A use case asks for a
+transaction with `transactions.inTransaction(() -> …)` instead of an `@Transactional`
+annotation, so the boundary is in plain sight where the booking steps are written. ADR-0004.
+
+## The last-seat race, measured
+Twenty threads booked the last seat of a 1-seat trip at once. Without a lock, 2–6 bookings were
+stored in 10 out of 10 runs: under READ COMMITTED, every transaction reads "0 bookings" before
+anyone commits. `SELECT … FOR UPDATE` on the trip row makes them take turns, and the bookings are
+read *after* the lock, so the second rider sees the first one's booking: 1 booking every run. A
+lock taken outside a transaction is released at the end of its statement, and oversold just as
+badly (up to 8). `docs/experiments/001-last-seat-race.md`.
+
+## Don't trust the framework to classify every database error
+Postgres reports a lock timeout as SQLSTATE `55P03`. Spring turned it into a generic
+`UncategorizedSQLException`, not its lock exception, so our "503, retry" handler would never have
+fired. A test that actually waited out the timeout caught it. The adapter now checks the SQLSTATE
+and throws the application's own `TripBusyException`, part of the `Trips` port contract.
+
+## Fakes that behave like the real thing
+The in-memory `Trips` used in use-case tests stores *copies*: changing a loaded trip does nothing
+until it is saved, just like a database. And its `lockById` throws if called outside a
+transaction. A fake that is too forgiving lets the exact bugs through that the real adapter would
+expose.
+
+## Idempotent PUT with client-chosen ids
+Trips and bookings are created with `PUT /trips/{id}` and `PUT /trips/{id}/bookings/{id}`. The
+client makes the UUID, so a retry after a timeout hits the same resource: 201 the first time, 200
+after, never a duplicate. Same id with a different body is a 400.
+
+## A write that did nothing must not look like success
+The first booking adapter "upserted" every booking with `ON CONFLICT (id) DO UPDATE … WHERE
+booking.trip_id = excluded.trip_id`. When a client reused a booking id from another trip, the
+`WHERE` was false, nothing was written, and the API still said "201 Created". Now inserts use
+`ON CONFLICT DO NOTHING` and check the row count. Zero rows is an answer ("id taken"), not a success.
+
+## Check-then-insert races too, even for "idempotent" requests
+"Does trip X exist? No, then insert" lets two identical retries both see "no" and both insert;
+one hits the primary key and the user gets a 500. Insert-if-absent first, then compare. The
+database's unique index does the arbitration, and the second request waits for the first to commit.
+
+## Values must survive the round trip
+Java's `Instant` has nanoseconds; Postgres `timestamptz` keeps microseconds. A retry compared the
+nanosecond value it was sent with the rounded value stored, decided they differed, and refused
+its own retry. We now keep departures to the second at the boundary.
+
+## Bound every input that sizes work
+A `laterMinutes=1000000000` search scanned every trip in the database. Each request parameter
+that decides how much work happens (radius, time window, route length) now has a cap. A
+`TrafficModel.MAX_FACTOR` lets search work out how long ago a trip could have left and still
+reach the rider.

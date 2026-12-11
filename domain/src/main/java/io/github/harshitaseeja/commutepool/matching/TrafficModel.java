@@ -13,6 +13,13 @@ public interface TrafficModel {
 
     TrafficModel EMPTY_ROADS = departure -> 1.0;
 
-    /** The multiplier for free-flow times of a trip leaving at {@code departure}; at least 1. */
+    /**
+     * No model may say traffic more than this many times slower than empty roads. Search relies on
+     * the bound to know how long ago a trip could have departed and still reach the rider. Bengaluru's
+     * worst published figures are well under it (TomTom, framing §8.2).
+     */
+    double MAX_FACTOR = 2.5;
+
+    /** The multiplier for free-flow times of a trip leaving at {@code departure}; 1 to {@link #MAX_FACTOR}. */
     double factorFor(Instant departure);
 }

@@ -13,6 +13,7 @@ public final class NoSeatsLeftException extends RuntimeException {
     private static final long serialVersionUID = 1L;
 
     NoSeatsLeftException(TripId tripId, SeatInterval interval, int seats) {
-        super("trip " + tripId.value() + " has no " + seats + " free seat(s) over " + interval);
+        super(seats + (seats == 1 ? " seat is" : " seats are") + " no longer free between route points "
+                + interval.fromIndex() + " and " + interval.toIndex() + " of trip " + tripId.value() + "; search again");
     }
 }

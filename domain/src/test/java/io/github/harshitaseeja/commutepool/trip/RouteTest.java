@@ -136,6 +136,31 @@ class RouteTest {
     }
 
     @Test
+    void restoreGivesBackTheSameRoute() {
+        Route original = route(50, new Vertex(WEST, 0), new Vertex(EAST, 200));
+
+        Route restored = Route.restore(original.points());
+
+        assertThat(restored.points()).isEqualTo(original.points());
+        assertThat(restored.lengthMeters()).isEqualTo(original.lengthMeters());
+    }
+
+    @Test
+    void restoreRejectsDamagedPoints() {
+        RoutePoint a = new RoutePoint(0, WEST, 0, 0, true);
+        RoutePoint b = new RoutePoint(1, EAST, 100, 10, true);
+        assertThatThrownBy(() -> Route.restore(List.of(a))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> Route.restore(List.of(b, a))).as("indices out of order")
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> Route.restore(List.of(a, new RoutePoint(1, EAST, 0, 10, true))))
+                .as("offset does not increase").isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> Route.restore(List.of(new RoutePoint(0, WEST, 0, 20, true), b)))
+                .as("time goes backwards").isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> Route.restore(List.of(a, new RoutePoint(1, EAST, Double.NaN, 10, true))))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void pointsCannotBeModified() {
         Route route = route(50, new Vertex(WEST, 0), new Vertex(EAST, 200));
         assertThatThrownBy(() -> route.points().clear()).isInstanceOf(UnsupportedOperationException.class);

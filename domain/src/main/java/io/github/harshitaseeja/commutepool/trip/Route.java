@@ -56,6 +56,31 @@ public final class Route {
         return new Route(builder.points);
     }
 
+    /**
+     * Rebuilds a stored route from its points, exactly as they were saved. Never re-densifies:
+     * bookings refer to point indices, so the points must come back unchanged (ADR-0002).
+     */
+    public static Route restore(List<RoutePoint> points) {
+        if (points.size() < 2 || points.size() > MAX_POINTS) {
+            throw new IllegalArgumentException("a route has 2.." + MAX_POINTS + " points: " + points.size());
+        }
+        for (int i = 0; i < points.size(); i++) {
+            RoutePoint p = points.get(i);
+            if (p.index() != i) {
+                throw new IllegalArgumentException("point " + i + " has index " + p.index());
+            }
+            Checks.finiteAtLeast(p.offsetMeters(), 0, "offset");
+            Checks.finiteAtLeast(p.freeFlowSeconds(), 0, "free-flow seconds");
+            if (i > 0 && !(p.offsetMeters() > points.get(i - 1).offsetMeters())) {
+                throw new IllegalArgumentException("offsets must increase along the route (point " + i + ")");
+            }
+            if (i > 0 && p.freeFlowSeconds() < points.get(i - 1).freeFlowSeconds()) {
+                throw new IllegalArgumentException("times must not decrease along the route (point " + i + ")");
+            }
+        }
+        return new Route(points);
+    }
+
     private static void validate(List<Vertex> vertices, double maxSpacingMeters) {
         if (vertices.size() < 2) {
             throw new IllegalArgumentException("a route needs at least 2 vertices");

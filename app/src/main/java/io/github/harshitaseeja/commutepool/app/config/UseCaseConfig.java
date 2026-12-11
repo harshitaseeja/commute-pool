@@ -1,0 +1,70 @@
+package io.github.harshitaseeja.commutepool.app.config;
+
+import io.github.harshitaseeja.commutepool.app.adapter.out.persistence.JdbcTrips;
+import io.github.harshitaseeja.commutepool.app.adapter.out.persistence.SpringTransactions;
+import io.github.harshitaseeja.commutepool.application.BookSeat;
+import io.github.harshitaseeja.commutepool.application.PublishTrip;
+import io.github.harshitaseeja.commutepool.application.SearchRides;
+import io.github.harshitaseeja.commutepool.application.Transactions;
+import io.github.harshitaseeja.commutepool.application.Trips;
+import io.github.harshitaseeja.commutepool.matching.StraightLineWalking;
+import io.github.harshitaseeja.commutepool.matching.TrafficModel;
+import io.github.harshitaseeja.commutepool.matching.TripMatcher;
+import io.github.harshitaseeja.commutepool.trip.StopPolicy;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.Clock;
+
+/**
+ * Wires the plain-Java use cases to their adapters. The only place that knows both sides
+ * (ADR-0004): swapping an adapter (say, a real foot-routing service) is a change here.
+ */
+@Configuration(proxyBeanMethods = false)
+public class UseCaseConfig {
+
+    @Bean
+    Clock clock() {
+        return Clock.systemUTC();
+    }
+
+    @Bean
+    Trips trips(JdbcClient jdbc) {
+        return new JdbcTrips(jdbc);
+    }
+
+    @Bean
+    Transactions transactions(TransactionTemplate template) {
+        return new SpringTransactions(template);
+    }
+
+    /** Empty roads until the traffic factor is measured (framing §8.2, open problem 3). */
+    @Bean
+    TrafficModel trafficModel() {
+        return TrafficModel.EMPTY_ROADS;
+    }
+
+    /** v1 matching: straight-line walking with a detour factor until foot routing exists. */
+    @Bean
+    TripMatcher tripMatcher(@Value("${commute-pool.walking-detour-factor}") double detourFactor, TrafficModel traffic) {
+        return TripMatcher.v1(StraightLineWalking.withDetour(detourFactor), traffic);
+    }
+
+    @Bean
+    PublishTrip publishTrip(Trips trips, Transactions transactions, Clock clock) {
+        return new PublishTrip(trips, transactions, StopPolicy.ANYWHERE, clock);
+    }
+
+    @Bean
+    SearchRides searchRides(Trips trips, TripMatcher matcher, Clock clock) {
+        return new SearchRides(trips, matcher, clock);
+    }
+
+    @Bean
+    BookSeat bookSeat(Trips trips, Transactions transactions, TrafficModel traffic, Clock clock) {
+        return new BookSeat(trips, transactions, traffic, clock);
+    }
+}
