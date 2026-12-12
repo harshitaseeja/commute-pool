@@ -66,6 +66,25 @@ class TripMatcherRejectionTest {
         assertRejected(MATCHER.match(eastbound(3), query(HOME, OFFICE, now0840), now0840), Rejection.NO_PICKUP_ON_TIME);
     }
 
+    /**
+     * 900 m from the road at 0.6 m/s (a walking adapter counting waits at junctions, say) is a
+     * 25 min walk, longer than the 21 min the 1 km radius allows at the slowest pace: no offer,
+     * even though the car would be there on time for that walk. At a normal pace the same rider
+     * gets one. Search relies on this to bound its time window (ADR-0007).
+     */
+    @Test
+    void noPickupOnTimeWhenTheWalkIsSlowerThanTheSlowestPaceAllowed() {
+        GeoPoint farFromRoad = new GeoPoint(12.9581, 77.62);
+        Instant leave0740 = Instant.parse("2026-12-14T02:40:00Z"); // the car passes ~03:03:35
+        RideQuery q = query(farFromRoad, OFFICE, leave0740);
+
+        TripMatcher slow = TripMatcher.v1(new StraightLineWalking(1.0, 0.6), TrafficModel.EMPTY_ROADS);
+        TripMatcher normal = TripMatcher.v1(new StraightLineWalking(1.0, 1.3), TrafficModel.EMPTY_ROADS);
+
+        assertRejected(slow.match(eastbound(3), q, NOW), Rejection.NO_PICKUP_ON_TIME);
+        assertThat(normal.match(eastbound(3), q, NOW)).isInstanceOf(Offer.class);
+    }
+
     @Test
     void noPickupOnTimeWhenTheDriverComesTooLate() {
         // Rider leaves 08:00 and reaches the road ~08:01; the window closes ~08:31 and the car comes

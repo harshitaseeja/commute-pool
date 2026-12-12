@@ -1,5 +1,6 @@
 package io.github.harshitaseeja.commutepool.matching;
 
+import io.github.harshitaseeja.commutepool.geo.Circle;
 import io.github.harshitaseeja.commutepool.geo.GeoPoint;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -49,5 +50,43 @@ class RideQueryTest {
         assertThat(QUERY.acceptsPickupAt(Instant.parse("2026-12-14T02:55:00Z"), walk, now)).isFalse();
         assertThat(QUERY.acceptsPickupAt(Instant.parse("2026-12-14T03:02:59Z"), walk, now)).isFalse();
         assertThat(QUERY.acceptsPickupAt(Instant.parse("2026-12-14T03:03:00Z"), walk, now)).isTrue();
+    }
+
+    @Test
+    void thePickupAreaIsTheRadiusAroundTheStart() {
+        GeoPoint start = new GeoPoint(12.95, 77.62);
+        RideQuery q = new RideQuery(start, new GeoPoint(12.95, 77.69), Instant.parse("2026-12-14T03:00:00Z"),
+                SearchSettings.defaults().withRadius(750));
+
+        assertThat(q.pickupArea()).isEqualTo(new Circle(start, 750));
+    }
+
+    @Test
+    void theLongestWalkIsTheRadiusAtTheSlowestPace() {
+        assertThat(QUERY.longestWalk()).isEqualTo(Duration.ofMillis(1_250_000)); // 1 km at 0.8 m/s
+    }
+
+    @Test
+    void aWalkSlowerThanThatIsNeverAcceptedHoweverWellTheCarIsTimed() {
+        Duration longest = QUERY.longestWalk();
+        Instant atPickup = QUERY.leaveTime().plus(longest);
+
+        assertThat(QUERY.acceptsPickupAt(atPickup, longest, EARLIER_THAT_NIGHT)).isTrue();
+        assertThat(QUERY.acceptsPickupAt(atPickup.plusMillis(1), longest.plusMillis(1), EARLIER_THAT_NIGHT)).isFalse();
+    }
+
+    @Test
+    void thePickupWindowRunsFromTheEarliestToTheLatestAcceptableEta() {
+        PickupWindow w = QUERY.pickupWindow(EARLIER_THAT_NIGHT);
+
+        assertThat(w.earliest()).isEqualTo(QUERY.leaveTime().minus(QUERY.settings().earlierBy()));
+        assertThat(w.latest()).isEqualTo(QUERY.leaveTime().plus(QUERY.longestWalk()).plus(QUERY.settings().laterBy()));
+    }
+
+    @Test
+    void thePickupWindowNeverOpensInThePastAndIsEmptyOnceItHasPassed() {
+        Instant duringIt = QUERY.leaveTime();
+        assertThat(QUERY.pickupWindow(duringIt).earliest()).isEqualTo(duringIt);
+        assertThat(QUERY.pickupWindow(QUERY.leaveTime().plus(Duration.ofHours(3))).isEmpty()).isTrue();
     }
 }

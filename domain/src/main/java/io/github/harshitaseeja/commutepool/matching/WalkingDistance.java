@@ -10,9 +10,10 @@ import java.util.Optional;
  * <p>Adapters outside the domain implement it: live foot routing on the VM, or the precomputed H3
  * table on the fallback host (framing §11).
  *
- * <p>Contract: the walk is never shorter than the straight-line distance. Matching relies on this
- * to stop looking early; an adapter that breaks it can only cost a slightly worse pickup, never a
- * wrong one.
+ * <p>Contract: the walk is never shorter than the straight-line distance. Search relies on it
+ * (the pickup area, ADR-0007; the score bound, ADR-0008), so the matcher enforces it: a shorter
+ * walk is counted as the straight line ({@link PickupSearch#tryPickupAt}). An approximate adapter
+ * (a precomputed grid table, say) may undershoot without hiding an offer.
  */
 @FunctionalInterface
 public interface WalkingDistance {

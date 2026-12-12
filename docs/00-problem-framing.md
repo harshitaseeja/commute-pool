@@ -338,7 +338,7 @@ The project 1 way: **build the naive version, break it with a load test, fix it 
 | # | Milestone | Delivers |
 |---|---|---|
 | **M0** | Naive end to end | Matching domain; HTTP API on Postgres with the row-locked booking; search that **scans every trip in the time window**; offline route generation (GraphHopper); the seeded simulator (an API client); a plain map page. Ends with a **Tier B load test** expected to break the scan |
-| **M1** | Search that scales | PostGIS route index, justified by M0's numbers; load test again. H3 only if PostGIS falls over in turn (ADR-0003) |
+| **M1** | Search that scales | PostGIS route index, justified by M0's numbers; load test again. H3 only if PostGIS falls over in turn (ADR-0003). **Done:** corridor filter, top-k, route cache, load shedding (ADR-0007–0009); Tier B meets p95/p99 at 100/s with 3.8% shed (experiment 003) |
 | **M2** | Live trips | Start trip, GPS ingest (~1–3k writes/s at Tier B), fan-out to booked riders (in-process, then Redis), privacy zone (live and in search results), Google Maps link, trip PIN, no-show, nudges; load test of the live path |
 | **M3** | Honest ETAs and walks | Measured traffic factor (experiment), real foot-routing adapter (live or precomputed H3 table), stop rules from OSM tags if the data allows |
 | **M4** | Public demo | Simulated "tomorrow", nightly reset, per-visitor cap, "watch a trip" replay, hosting (Oracle, fallback Render + Neon), Cloudflare Pages frontend, portfolio case study |

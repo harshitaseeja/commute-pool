@@ -25,5 +25,16 @@ server:
     include-stacktrace: never
 
 commute-pool:
+  route-cache:
+    # Share of the heap for routes kept in memory for search (ADR-0009), at ~17 KB a route
+    # (measured): ~63k routes in a 4 GB heap. The Tier B morning touches ~50k trips.
+    heap-fraction: ${ROUTE_CACHE_HEAP_FRACTION:0.25}
+  search:
+    # Searches allowed to run at once; the next gets 503 + Retry-After straight away (ADR-0007).
+    # Little's law: concurrency = throughput x latency, so 100 searches/s at ~150 ms needs ~15.
+    max-concurrent: ${SEARCH_MAX_CONCURRENT:16}
+    # One search gives up (503, retry) after this long, checked between batches (ADR-0008): no
+    # working on for a rider who has stopped waiting. Each query is also capped at 5 s.
+    budget: ${SEARCH_BUDGET:2s}
   # How much longer than the straight line a walk is, until a foot-routing adapter exists (framing §11).
   walking-detour-factor: 1.3

@@ -4,9 +4,11 @@ import io.github.harshitaseeja.commutepool.common.Checks;
 import io.github.harshitaseeja.commutepool.geo.Distance;
 import io.github.harshitaseeja.commutepool.geo.GeoPoint;
 
+import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.RandomAccess;
 
 /**
  * The road path a driver chose, as indexed points with offsets, free-flow times and a stoppable flag.
@@ -18,6 +20,10 @@ import java.util.Objects;
  *
  * <p>A route never changes after it is built: seat intervals are stored as point indices, so
  * re-densifying a published route would silently move every booking.
+ *
+ * <p>Stored as five primitive arrays, one element per point, not as point objects: ~17 KB for a
+ * Tier B route instead of ~44 KB (measured, experiment 003 §6), because search keeps the day's routes in memory (ADR-0009).
+ * {@link RoutePoint}s are made when asked for; nothing outside this class can tell.
  */
 public final class Route {
 
@@ -27,12 +33,21 @@ public final class Route {
     /** 50 m spacing over 500 km. A longer route is an input error, not a commute. */
     public static final int MAX_POINTS = 10_000;
 
-    private final List<RoutePoint> points;
-    private final List<GeoPoint> geometry;
+    private final double[] lat;
+    private final double[] lon;
+    private final double[] offsetMeters;
+    private final double[] freeFlowSeconds;
+    private final boolean[] stoppable;
+    private final List<RoutePoint> points = new PointView();
+    private final List<GeoPoint> geometry = new GeometryView();
 
-    private Route(List<RoutePoint> points) {
-        this.points = List.copyOf(points);
-        this.geometry = this.points.stream().map(RoutePoint::point).toList();
+    /** Takes ownership of the arrays: callers pass fresh ones and never touch them again. */
+    private Route(double[] lat, double[] lon, double[] offsetMeters, double[] freeFlowSeconds, boolean[] stoppable) {
+        this.lat = lat;
+        this.lon = lon;
+        this.offsetMeters = offsetMeters;
+        this.freeFlowSeconds = freeFlowSeconds;
+        this.stoppable = stoppable;
     }
 
     /**
@@ -53,7 +68,7 @@ public final class Route {
         if (builder.points.size() < 2) {
             throw new IllegalArgumentException("a route needs at least 2 distinct points");
         }
-        return new Route(builder.points);
+        return restore(builder.points);
     }
 
     /**
@@ -61,24 +76,66 @@ public final class Route {
      * bookings refer to point indices, so the points must come back unchanged (ADR-0002).
      */
     public static Route restore(List<RoutePoint> points) {
-        if (points.size() < 2 || points.size() > MAX_POINTS) {
-            throw new IllegalArgumentException("a route has 2.." + MAX_POINTS + " points: " + points.size());
-        }
-        for (int i = 0; i < points.size(); i++) {
+        int n = checkedSize(points.size());
+        double[] lat = new double[n];
+        double[] lon = new double[n];
+        double[] offsets = new double[n];
+        double[] times = new double[n];
+        boolean[] stops = new boolean[n];
+        for (int i = 0; i < n; i++) {
             RoutePoint p = points.get(i);
             if (p.index() != i) {
                 throw new IllegalArgumentException("point " + i + " has index " + p.index());
             }
-            Checks.finiteAtLeast(p.offsetMeters(), 0, "offset");
-            Checks.finiteAtLeast(p.freeFlowSeconds(), 0, "free-flow seconds");
-            if (i > 0 && !(p.offsetMeters() > points.get(i - 1).offsetMeters())) {
-                throw new IllegalArgumentException("offsets must increase along the route (point " + i + ")");
-            }
-            if (i > 0 && p.freeFlowSeconds() < points.get(i - 1).freeFlowSeconds()) {
-                throw new IllegalArgumentException("times must not decrease along the route (point " + i + ")");
-            }
+            lat[i] = p.point().lat();
+            lon[i] = p.point().lon();
+            offsets[i] = p.offsetMeters();
+            times[i] = p.freeFlowSeconds();
+            stops[i] = p.stoppable();
         }
-        return new Route(points);
+        return restoreOwned(lat, lon, offsets, times, stops);
+    }
+
+    /**
+     * Rebuilds a stored route from one array per field, index {@code i} being point {@code i}, with
+     * the same checks as {@link #restore(List)} but without making an object per point. The arrays
+     * are copied.
+     */
+    public static Route restore(double[] lat, double[] lon, double[] offsetMeters, double[] freeFlowSeconds,
+                                boolean[] stoppable) {
+        int n = checkedSize(lat.length);
+        if (lon.length != n || offsetMeters.length != n || freeFlowSeconds.length != n || stoppable.length != n) {
+            throw new IllegalArgumentException("route arrays differ in length");
+        }
+        return restoreOwned(lat.clone(), lon.clone(), offsetMeters.clone(), freeFlowSeconds.clone(), stoppable.clone());
+    }
+
+    /** {@code n}, if a route may have that many points; checked before anything is allocated. */
+    private static int checkedSize(int n) {
+        if (n < 2 || n > MAX_POINTS) {
+            throw new IllegalArgumentException("a route has 2.." + MAX_POINTS + " points: " + n);
+        }
+        return n;
+    }
+
+    private static Route restoreOwned(double[] lat, double[] lon, double[] offsets, double[] times, boolean[] stops) {
+        for (int i = 0; i < lat.length; i++) {
+            checkPoint(i, lat, lon, offsets, times);
+        }
+        return new Route(lat, lon, offsets, times, stops);
+    }
+
+    /** The rules every stored point obeys, alone and against the point before it. */
+    private static void checkPoint(int i, double[] lat, double[] lon, double[] offsets, double[] times) {
+        new GeoPoint(lat[i], lon[i]); // throws if out of range
+        Checks.finiteAtLeast(offsets[i], 0, "offset");
+        Checks.finiteAtLeast(times[i], 0, "free-flow seconds");
+        if (i > 0 && !(offsets[i] > offsets[i - 1])) {
+            throw new IllegalArgumentException("offsets must increase along the route (point " + i + ")");
+        }
+        if (i > 0 && times[i] < times[i - 1]) {
+            throw new IllegalArgumentException("times must not decrease along the route (point " + i + ")");
+        }
     }
 
     private static void validate(List<Vertex> vertices, double maxSpacingMeters) {
@@ -104,26 +161,62 @@ public final class Route {
     }
 
     public RoutePoint point(int index) {
-        return points.get(index);
+        return new RoutePoint(index, position(index), offsetMeters[index], freeFlowSeconds[index], stoppable[index]);
+    }
+
+    /** Where point {@code index} is: {@code point(index).point()}, without making the rest. */
+    public GeoPoint position(int index) {
+        return new GeoPoint(lat[index], lon[index]);
+    }
+
+    /** Whether a car may stop at point {@code index}: {@code point(index).stoppable()}, cheaply. */
+    public boolean stoppableAt(int index) {
+        return stoppable[index];
     }
 
     public int lastIndex() {
-        return points.size() - 1;
+        return lat.length - 1;
     }
 
     public double lengthMeters() {
-        return points.getLast().offsetMeters();
+        return offsetMeters[lastIndex()];
     }
 
     public double freeFlowSeconds() {
-        return points.getLast().freeFlowSeconds();
+        return freeFlowSeconds[lastIndex()];
     }
 
     /** True if both ends of {@code interval} are points of this route where a car may stop. */
     public boolean canServe(SeatInterval interval) {
         return interval.toIndex() <= lastIndex()
-                && point(interval.fromIndex()).stoppable()
-                && point(interval.toIndex()).stoppable();
+                && stoppable[interval.fromIndex()]
+                && stoppable[interval.toIndex()];
+    }
+
+    /** {@link #points()}: a point object made per {@code get}. */
+    private final class PointView extends AbstractList<RoutePoint> implements RandomAccess {
+        @Override
+        public RoutePoint get(int index) {
+            return point(index);
+        }
+
+        @Override
+        public int size() {
+            return lat.length;
+        }
+    }
+
+    /** {@link #geometry()}: a position made per {@code get}. */
+    private final class GeometryView extends AbstractList<GeoPoint> implements RandomAccess {
+        @Override
+        public GeoPoint get(int index) {
+            return position(index);
+        }
+
+        @Override
+        public int size() {
+            return lat.length;
+        }
     }
 
     /** Accumulates densified points; keeps {@link #densify} short. */

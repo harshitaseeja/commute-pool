@@ -1,6 +1,7 @@
 package io.github.harshitaseeja.commutepool.matching;
 
 import io.github.harshitaseeja.commutepool.geo.BoundingBox;
+import io.github.harshitaseeja.commutepool.geo.Circle;
 import io.github.harshitaseeja.commutepool.geo.Distance;
 import io.github.harshitaseeja.commutepool.geo.GeoPoint;
 import io.github.harshitaseeja.commutepool.trip.Route;
@@ -71,8 +72,37 @@ public final class TripMatcher {
         return new Attempt(trip, query, now).run();
     }
 
+    /**
+     * What search may use to skip trips for {@code query} without losing an offer (ADR-0007,
+     * ADR-0008): the pickup area ({@link RideQuery#pickupArea()}), the drop area, and the score
+     * bound.
+     *
+     * <p>The drop area: an offer needs a match of at least minMatch, that is
+     * {@code (d(S,D) − d(drop,D)) / d(S,D) >= minMatch} ({@link Progress}), so
+     * {@code d(drop,D) <= (1 − minMatch) · d(S,D)}; and the straight line to the destination is
+     * never longer than {@code d(drop,D)} ({@link DistanceToDestination}'s contract).
+     */
+    public SearchBounds searchBounds(RideQuery query) {
+        double startToDestination = distancesToDestination(List.of(query.start()), query.destination())[0];
+        Circle dropArea = new Circle(query.destination(), (1 - query.settings().minMatch()) * startToDestination);
+        return new SearchBounds(query.pickupArea(), dropArea, startToDestination);
+    }
+
     private static MatchResult rejected(Rejection reason) {
         return new MatchResult.Rejected(reason);
+    }
+
+    /** Asks the port, and refuses nonsense (wrong length, NaN, negative, infinite) instead of matching on it. */
+    private double[] distancesToDestination(List<GeoPoint> points, GeoPoint destination) {
+        double[] meters = toDestination.meters(points, destination);
+        if (meters.length != points.size()) {
+            throw new IllegalStateException("DistanceToDestination returned " + meters.length
+                    + " distances for " + points.size() + " points");
+        }
+        if (Arrays.stream(meters).anyMatch(m -> !(m >= 0) || Double.isInfinite(m))) {
+            throw new IllegalStateException("DistanceToDestination returned " + Arrays.toString(meters));
+        }
+        return meters;
     }
 
     /**
@@ -101,7 +131,7 @@ public final class TripMatcher {
             this.query = Objects.requireNonNull(query, "query");
             this.now = Objects.requireNonNull(now, "now");
             this.route = trip.route();
-            this.startToDestination = distancesToDestination(List.of(query.start()))[0];
+            this.startToDestination = distancesToDestination(List.of(query.start()), query.destination())[0];
         }
 
         MatchResult run() {
@@ -139,11 +169,14 @@ public final class TripMatcher {
             BoundingBox box = BoundingBox.around(query.start(), radius);
             List<PickupCandidate> nearby = new ArrayList<>();
             for (int i = 0; i < route.lastIndex(); i++) {
-                RoutePoint p = route.point(i);
-                if (p.stoppable() && box.contains(p.point())) {
-                    double straight = Distance.meters(query.start(), p.point());
+                if (!route.stoppableAt(i)) {
+                    continue;
+                }
+                GeoPoint position = route.position(i);
+                if (box.contains(position)) {
+                    double straight = Distance.meters(query.start(), position);
                     if (straight <= radius) {
-                        nearby.add(new PickupCandidate(p, straight));
+                        nearby.add(new PickupCandidate(route.point(i), straight));
                     }
                 }
             }
@@ -152,11 +185,11 @@ public final class TripMatcher {
         }
 
         private Context context(SeatMap seats) {
-            double[] distances = distancesToDestination(route.geometry());
+            double[] distances = distancesToDestination(route.geometry(), query.destination());
             double[] bestAhead = new double[distances.length];
             bestAhead[route.lastIndex()] = Double.POSITIVE_INFINITY;
             for (int i = route.lastIndex() - 1; i >= 0; i--) {
-                double next = route.point(i + 1).stoppable() ? distances[i + 1] : Double.POSITIVE_INFINITY;
+                double next = route.stoppableAt(i + 1) ? distances[i + 1] : Double.POSITIVE_INFINITY;
                 bestAhead[i] = Math.min(bestAhead[i + 1], next);
             }
             return new Context(seats, DriverSchedule.of(trip, traffic), distances, bestAhead);
@@ -194,10 +227,18 @@ public final class TripMatcher {
                 return rejected(NO_DROP_AFTER_PICKUP);
             }
             Progress progress = new Progress(startToDestination, ctx.toDestination()[pickup.point().index()],
-                    ctx.toDestination()[drop]);
+                    atLeastStraightLine(drop, ctx));
             return progress.rejection(query.settings().minMatch())
                     .map(TripMatcher::rejected)
                     .orElseGet(() -> offer(pickup, route.point(drop), progress, ctx));
+        }
+
+        /**
+         * The drop's distance to the destination, never less than the straight line: the
+         * {@link DistanceToDestination} contract, which search depends on (ADR-0008).
+         */
+        private double atLeastStraightLine(int drop, Context ctx) {
+            return Math.max(ctx.toDestination()[drop], Distance.meters(route.position(drop), query.destination()));
         }
 
         /** The stoppable point after the pickup, reachable with the seats free, closest to the destination; -1 if none. */
@@ -205,7 +246,7 @@ public final class TripMatcher {
             int last = ctx.seats().furthestDrop(pickupIndex, query.settings().seats());
             int best = -1;
             for (int j = pickupIndex + 1; j <= last; j++) {
-                if (route.point(j).stoppable() && (best < 0 || ctx.toDestination()[j] < ctx.toDestination()[best])) {
+                if (route.stoppableAt(j) && (best < 0 || ctx.toDestination()[j] < ctx.toDestination()[best])) {
                     best = j;
                 }
             }
@@ -216,19 +257,6 @@ public final class TripMatcher {
             return new Offer(trip.id(), pickup.point(), drop, pickup.walk(), pickup.eta(),
                     ctx.schedule().etaAt(drop), progress.matchFraction(), progress.carShare(),
                     progress.dropToDestination());
-        }
-
-        /** Asks the port, and refuses nonsense (wrong length, NaN, negative, infinite) instead of matching on it. */
-        private double[] distancesToDestination(List<GeoPoint> points) {
-            double[] meters = toDestination.meters(points, query.destination());
-            if (meters.length != points.size()) {
-                throw new IllegalStateException("DistanceToDestination returned " + meters.length
-                        + " distances for " + points.size() + " points");
-            }
-            if (Arrays.stream(meters).anyMatch(m -> !(m >= 0) || Double.isInfinite(m))) {
-                throw new IllegalStateException("DistanceToDestination returned " + Arrays.toString(meters));
-            }
-            return meters;
         }
     }
 }

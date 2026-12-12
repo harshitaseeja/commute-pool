@@ -4,7 +4,9 @@
 # The API runs on the host JVM, which shares every core with the VM: no isolation there.
 services:
   postgres:
-    image: postgres:18-alpine
+    # Postgres 18 + PostGIS, built from postgres/Dockerfile (ADR-0007).
+    build: postgres
+    image: commute-pool-postgres:18-postgis
     environment:
       POSTGRES_USER: commutepool
       POSTGRES_PASSWORD: commutepool
@@ -12,9 +14,11 @@ services:
     ports:
       - "127.0.0.1:5442:5432"
     cpuset: "0-2"
-    command: ["postgres", "-c", "max_connections=100", "-c", "shared_buffers=512MB"]
+    # pg_stat_statements: per-query time and I/O, to see which query a load test is paying for.
+    command: ["postgres", "-c", "max_connections=100", "-c", "shared_buffers=512MB",
+              "-c", "shared_preload_libraries=pg_stat_statements", "-c", "pg_stat_statements.track=all"]
     volumes:
-      - pgdata:/var/lib/postgresql
+      - pgdata-postgis:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U commutepool"]
       interval: 2s
@@ -22,4 +26,4 @@ services:
       retries: 30
 
 volumes:
-  pgdata:
+  pgdata-postgis:

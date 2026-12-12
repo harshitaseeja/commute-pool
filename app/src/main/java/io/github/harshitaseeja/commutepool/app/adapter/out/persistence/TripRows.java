@@ -1,6 +1,5 @@
 package io.github.harshitaseeja.commutepool.app.adapter.out.persistence;
 
-import io.github.harshitaseeja.commutepool.geo.GeoPoint;
 import io.github.harshitaseeja.commutepool.rider.RiderId;
 import io.github.harshitaseeja.commutepool.trip.Booking;
 import io.github.harshitaseeja.commutepool.trip.BookingId;
@@ -17,7 +16,6 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
@@ -32,18 +30,33 @@ final class TripRows {
     }
 
     /**
-     * The {@code trip} row as stored, before it is checked and its bookings attached. Rebuilding is
-     * kept out of the row mapper so one corrupt trip can be skipped without failing the whole query.
+     * The {@code trip} row as stored, without its route, before it is checked and its bookings
+     * attached. Rebuilding is kept out of the row mapper so one corrupt trip can be skipped without
+     * failing the whole query.
      */
-    record TripRow(UUID id, Instant departure, int seatCapacity, RouteArrays route) {
+    record TripRow(UUID id, Instant departure, int seatCapacity) {
         /**
          * @throws CorruptTripException if the stored data breaks a domain rule
          */
-        Trip toTrip(Collection<Booking> bookings, Instant now) {
+        Trip toTrip(Route route, Collection<Booking> bookings, Instant now) {
             try {
-                return Trip.restore(new TripId(id), route.toRoute(), departure, seatCapacity, bookings, now);
+                return Trip.restore(new TripId(id), route, departure, seatCapacity, bookings, now);
             } catch (IllegalArgumentException | IllegalStateException e) {
                 throw new CorruptTripException(id, e);
+            }
+        }
+    }
+
+    /** A trip's route as stored: its id and the five arrays. */
+    record RouteRow(UUID tripId, RouteArrays arrays) {
+        /**
+         * @throws CorruptTripException if the stored points break a route rule
+         */
+        Route toRoute() {
+            try {
+                return arrays.toRoute();
+            } catch (IllegalArgumentException e) {
+                throw new CorruptTripException(tripId, e);
             }
         }
     }
@@ -70,19 +83,21 @@ final class TripRows {
         }
 
         Route toRoute() {
-            List<RoutePoint> points = new ArrayList<>(lat.length);
-            for (int i = 0; i < lat.length; i++) {
-                points.add(new RoutePoint(i, new GeoPoint(lat[i], lon[i]), offset[i], freeFlow[i], stoppable[i]));
-            }
-            return Route.restore(points);
+            return Route.restore(lat, lon, offset, freeFlow, stoppable);
         }
     }
 
+    /** Reads {@code id, departure, seat_capacity}. */
     static TripRow tripRow(ResultSet rs, int rowNum) throws SQLException {
+        return new TripRow(rs.getObject("id", UUID.class), instant(rs, "departure"), rs.getInt("seat_capacity"));
+    }
+
+    /** Reads {@code id} and the five {@code point_*} arrays. */
+    static RouteRow routeRow(ResultSet rs, int rowNum) throws SQLException {
         RouteArrays arrays = new RouteArrays(doubles(rs.getArray("point_lat")), doubles(rs.getArray("point_lon")),
                 doubles(rs.getArray("point_offset_m")), doubles(rs.getArray("point_free_flow_s")),
                 booleans(rs.getArray("point_stoppable")));
-        return new TripRow(rs.getObject("id", UUID.class), instant(rs, "departure"), rs.getInt("seat_capacity"), arrays);
+        return new RouteRow(rs.getObject("id", UUID.class), arrays);
     }
 
     static BookingRow bookingRow(ResultSet rs, int rowNum) throws SQLException {

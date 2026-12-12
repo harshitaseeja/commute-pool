@@ -1,5 +1,6 @@
 package io.github.harshitaseeja.commutepool.application;
 
+import io.github.harshitaseeja.commutepool.geo.ServiceArea;
 import io.github.harshitaseeja.commutepool.trip.Route;
 import io.github.harshitaseeja.commutepool.trip.StopPolicy;
 import io.github.harshitaseeja.commutepool.trip.Trip;
@@ -50,17 +51,20 @@ public final class PublishTrip {
     private final Trips trips;
     private final Transactions transactions;
     private final StopPolicy stops;
+    private final ServiceArea area;
     private final Clock clock;
 
-    public PublishTrip(Trips trips, Transactions transactions, StopPolicy stops, Clock clock) {
+    public PublishTrip(Trips trips, Transactions transactions, StopPolicy stops, ServiceArea area, Clock clock) {
         this.trips = Objects.requireNonNull(trips, "trips");
         this.transactions = Objects.requireNonNull(transactions, "transactions");
         this.stops = Objects.requireNonNull(stops, "stops");
+        this.area = Objects.requireNonNull(area, "area");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
     /**
-     * @throws IllegalArgumentException if the departure has passed, or the route or seats are invalid
+     * @throws IllegalArgumentException if the departure has passed, the route leaves the service
+     *                                  area, or the route or seats are invalid
      * @throws TripIdInUseException     if the id is already used for a different trip
      */
     public Result publish(Command command) {
@@ -68,6 +72,7 @@ public final class PublishTrip {
         if (command.departure().isBefore(now)) {
             throw new IllegalArgumentException("departure is in the past: " + command.departure());
         }
+        command.route().forEach(v -> area.requireInside(v.point(), "route point"));
         Route route = Route.densify(command.route(), ROUTE_SPACING_METERS, stops);
         if (route.freeFlowSeconds() > MAX_FREE_FLOW.toSeconds()) {
             throw new IllegalArgumentException("route takes longer than " + MAX_FREE_FLOW.toMinutes()

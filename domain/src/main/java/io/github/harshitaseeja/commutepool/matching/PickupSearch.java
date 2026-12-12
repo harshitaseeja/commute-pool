@@ -1,5 +1,6 @@
 package io.github.harshitaseeja.commutepool.matching;
 
+import io.github.harshitaseeja.commutepool.geo.Distance;
 import io.github.harshitaseeja.commutepool.trip.RoutePoint;
 
 import java.time.Instant;
@@ -28,9 +29,13 @@ public record PickupSearch(RideQuery query, List<PickupCandidate> nearestFirst, 
     /**
      * The pickup at {@code point}, if the rider can walk there within the radius and the driver is
      * due inside the time window and not before the rider can get there. Costs one walking call.
+     * A walk the adapter reports as shorter than the straight line counts as the straight line
+     * ({@link WalkingDistance}'s contract, which search depends on).
      */
     public Optional<Pickup> tryPickupAt(RoutePoint point) {
+        double straight = Distance.meters(query.start(), point.point());
         return walking.walk(query.start(), point.point())
+                .map(walk -> walk.meters() >= straight ? walk : new Walk(straight, walk.duration()))
                 .filter(walk -> walk.meters() <= query.settings().pickupRadiusMeters())
                 .map(walk -> new Pickup(point, walk, schedule.etaAt(point)))
                 .filter(pickup -> query.acceptsPickupAt(pickup.eta(), pickup.walk().duration(), now));

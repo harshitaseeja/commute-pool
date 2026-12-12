@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -43,6 +44,24 @@ class OfferTest {
         offers.sort(Offer.BEST_FIRST);
 
         assertThat(offers).containsExactly(shortWalkLongRide, longWalkShortRide);
+    }
+
+    @Test
+    void bestFirstBreaksTiesByEarlierPickupThenTripIdWhateverTheInputOrder() {
+        Walk walk = new Walk(100, Duration.ZERO);
+        Offer later = new Offer(TestIds.tripId(), at(0, 0), at(10, 5_000), walk, T.plusSeconds(60), T.plusSeconds(600), 0.8, 1, 0);
+        Offer sooner = new Offer(TestIds.tripId(), at(0, 0), at(10, 5_000), walk, T, T.plusSeconds(540), 0.8, 1, 0);
+        TripId low = new TripId(new UUID(0, 1));
+        TripId high = new TripId(new UUID(0, 2));
+        Offer soonerHighId = new Offer(high, at(0, 0), at(10, 5_000), walk, T, T.plusSeconds(540), 0.8, 1, 0);
+        Offer soonerLowId = new Offer(low, at(0, 0), at(10, 5_000), walk, T, T.plusSeconds(540), 0.8, 1, 0);
+
+        for (List<Offer> input : List.of(List.of(later, soonerHighId, soonerLowId), List.of(soonerLowId, later, soonerHighId))) {
+            List<Offer> offers = new ArrayList<>(input);
+            offers.sort(Offer.BEST_FIRST);
+            assertThat(offers).containsExactly(soonerLowId, soonerHighId, later);
+        }
+        assertThat(Offer.BEST_FIRST.compare(sooner, later)).isNegative();
     }
 
     @Test

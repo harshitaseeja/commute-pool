@@ -6,6 +6,8 @@ import io.github.harshitaseeja.commutepool.matching.Offer;
 import io.github.harshitaseeja.commutepool.matching.RideQuery;
 import io.github.harshitaseeja.commutepool.matching.SearchSettings;
 import io.github.harshitaseeja.commutepool.trip.RoutePoint;
+import org.springframework.resilience.annotation.ConcurrencyLimit;
+import org.springframework.resilience.annotation.ConcurrencyLimit.ThrottlePolicy;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -45,8 +47,12 @@ class RideSearchController {
         }
     }
 
-    /** The offers, and why the other trips didn't match (for "why no rides?"). */
-    record SearchResponse(List<OfferResponse> offers, int tripsConsidered, Map<String, Integer> rejections) {
+    /**
+     * The offers, and why the trips checked didn't match (for "why no rides?"). Trips skipped could
+     * not have beaten the offers shown (ADR-0008).
+     */
+    record SearchResponse(List<OfferResponse> offers, int tripsConsidered, int tripsSkipped,
+                          Map<String, Integer> rejections) {
     }
 
     private final SearchRides searchRides;
@@ -55,8 +61,14 @@ class RideSearchController {
         this.searchRides = searchRides;
     }
 
+    /**
+     * At most {@code commute-pool.search.max-concurrent} searches run at once; the next one is
+     * refused at once with a 503 and {@code Retry-After} ({@link ApiErrors}) instead of joining a
+     * queue in which every search slows down together (experiment 002, ADR-0007).
+     */
     @GetMapping("/rides")
-    SearchResponse search(@RequestParam double fromLat, @RequestParam double fromLon,
+    @ConcurrencyLimit(limitString = "${commute-pool.search.max-concurrent}", policy = ThrottlePolicy.REJECT)
+    public SearchResponse search(@RequestParam double fromLat, @RequestParam double fromLon,
                           @RequestParam double toLat, @RequestParam double toLon,
                           @RequestParam Instant leaveAt,
                           @RequestParam(required = false) Double radiusMeters,
@@ -70,7 +82,7 @@ class RideSearchController {
         Map<String, Integer> rejections = new TreeMap<>();
         result.rejections().forEach((reason, count) -> rejections.put(reason.name(), count));
         return new SearchResponse(result.offers().stream().map(OfferResponse::of).toList(),
-                result.tripsConsidered(), rejections);
+                result.tripsConsidered(), result.tripsSkipped(), rejections);
     }
 
     /** The defaults, with whichever tweaks the rider sent. */

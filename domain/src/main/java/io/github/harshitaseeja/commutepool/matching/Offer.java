@@ -24,8 +24,14 @@ public record Offer(TripId tripId, RoutePoint pickup, RoutePoint drop, Walk walk
                     Instant dropEta, double matchFraction, double carShare, double remainingMeters)
         implements MatchResult {
 
-    /** Best offer first, by {@link #rankScore()}. */
-    public static final Comparator<Offer> BEST_FIRST = Comparator.comparingDouble(Offer::rankScore).reversed();
+    /**
+     * Best offer first, by {@link #rankScore()}; equal scores (common: many drivers share a road)
+     * by the earlier pickup, then by trip id. A total order, so the same trips always give the
+     * same list, and the same offers make the top {@code n}, whatever order the store returned.
+     */
+    public static final Comparator<Offer> BEST_FIRST = Comparator.comparingDouble(Offer::rankScore).reversed()
+            .thenComparing(Offer::pickupEta)
+            .thenComparing(o -> o.tripId().value());
 
     public Offer {
         Objects.requireNonNull(tripId, "tripId");

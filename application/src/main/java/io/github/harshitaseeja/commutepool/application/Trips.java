@@ -40,11 +40,19 @@ public interface Trips {
     Optional<Trip> lockById(TripId id, Instant now);
 
     /**
-     * Trips that could be somewhere on their route between {@code earliest} and {@code latest}:
-     * departing no later than {@code latest}, and not yet finished at {@code earliest} even in the
-     * worst traffic a model may report. The naive search scan (ADR-0003).
+     * The trips {@code filter} describes, without loading them: each with how close its route
+     * comes and how long it is. The route passes through both areas, and the car has left by the
+     * end of the window and, even in the worst traffic a model may report, not yet finished at
+     * the start of it. May include a few extra trips; never leaves one out (ADR-0007, ADR-0008).
      */
-    List<Trip> couldBeDrivingBetween(Instant earliest, Instant latest, Instant now);
+    List<TripCandidate> candidates(TripFilter filter);
+
+    /**
+     * These trips with their bookings, in any order. For reading only (no lock). A trip that no
+     * longer exists, or that the store can't rebuild, is left out (and logged): one bad trip must
+     * not break every search near it.
+     */
+    List<Trip> findAll(List<TripId> ids, Instant now);
 
     /**
      * Stores a booking just added to {@code tripId}'s aggregate.

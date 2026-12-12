@@ -1,5 +1,8 @@
 package io.github.harshitaseeja.commutepool.application;
 
+import io.github.harshitaseeja.commutepool.geo.Circle;
+import io.github.harshitaseeja.commutepool.geo.Distance;
+import io.github.harshitaseeja.commutepool.geo.GeoPoint;
 import io.github.harshitaseeja.commutepool.matching.TrafficModel;
 import io.github.harshitaseeja.commutepool.trip.Booking;
 import io.github.harshitaseeja.commutepool.trip.BookingId;
@@ -12,6 +15,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -26,8 +30,8 @@ final class InMemoryTrips implements Trips {
     private final Set<BookingId> bookingIds = new HashSet<>();
     private final FakeTransactions transactions;
     int bookingWrites;
-    Instant lastEarliest;
-    Instant lastLatest;
+    TripFilter lastFilter;
+    int loads;
 
     InMemoryTrips(FakeTransactions transactions) {
         this.transactions = transactions;
@@ -56,15 +60,30 @@ final class InMemoryTrips implements Trips {
         return findById(id, now);
     }
 
+    /**
+     * Exactly the filter, read as "some route point lies in each area", with exact distances and
+     * lengths: the database may return more, and looser bounds.
+     */
     @Override
-    public List<Trip> couldBeDrivingBetween(Instant earliest, Instant latest, Instant now) {
-        lastEarliest = earliest;
-        lastLatest = latest;
+    public List<TripCandidate> candidates(TripFilter filter) {
+        lastFilter = filter;
         return stored.values().stream()
-                .filter(t -> !t.departure().isAfter(latest))
-                .filter(t -> !t.departure().plusSeconds(slowestDurationSeconds(t)).isBefore(earliest))
-                .map(t -> copy(t, t.bookings(), now))
+                .filter(t -> !t.departure().isAfter(filter.window().latest()))
+                .filter(t -> !t.departure().plusSeconds(slowestDurationSeconds(t)).isBefore(filter.window().earliest()))
+                .filter(t -> passesThrough(t, filter.pickupArea()) && passesThrough(t, filter.dropArea()))
+                .map(t -> new TripCandidate(t.id(), closestApproach(t, filter.pickupArea().centre()),
+                        closestApproach(t, filter.dropArea().centre()), t.route().lengthMeters()))
                 .toList();
+    }
+
+    @Override
+    public List<Trip> findAll(List<TripId> ids, Instant now) {
+        loads += ids.size();
+        return ids.stream().map(stored::get).filter(Objects::nonNull).map(t -> copy(t, t.bookings(), now)).toList();
+    }
+
+    private static double closestApproach(Trip t, GeoPoint p) {
+        return t.route().geometry().stream().mapToDouble(q -> Distance.meters(p, q)).min().orElseThrow();
     }
 
     @Override
@@ -77,6 +96,10 @@ final class InMemoryTrips implements Trips {
         List<Booking> bookings = new ArrayList<>(trip.bookings());
         bookings.add(booking);
         stored.put(tripId, copy(trip, bookings, Instant.MIN));
+    }
+
+    private static boolean passesThrough(Trip t, Circle area) {
+        return t.route().geometry().stream().anyMatch(area::contains);
     }
 
     private static long slowestDurationSeconds(Trip t) {

@@ -1,9 +1,11 @@
 package io.github.harshitaseeja.commutepool.trip;
 
+import io.github.harshitaseeja.commutepool.testing.TestTrips;
 import io.github.harshitaseeja.commutepool.geo.Distance;
 import io.github.harshitaseeja.commutepool.geo.GeoPoint;
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -164,5 +166,76 @@ class RouteTest {
     void pointsCannotBeModified() {
         Route route = route(50, new Vertex(WEST, 0), new Vertex(EAST, 200));
         assertThatThrownBy(() -> route.points().clear()).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    void restoringFromArraysGivesTheSameRouteAsFromPointsAndCopiesThem() {
+        Route original = TestTrips.road(p -> p.lon() < 77.65, TestTrips.WEST_END, TestTrips.EAST_END);
+        int n = original.points().size();
+        double[] lat = new double[n];
+        double[] lon = new double[n];
+        double[] offsets = new double[n];
+        double[] times = new double[n];
+        boolean[] stops = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            RoutePoint p = original.point(i);
+            lat[i] = p.point().lat();
+            lon[i] = p.point().lon();
+            offsets[i] = p.offsetMeters();
+            times[i] = p.freeFlowSeconds();
+            stops[i] = p.stoppable();
+        }
+
+        Route restored = Route.restore(lat, lon, offsets, times, stops);
+        // The route must not share any of the caller's arrays.
+        Arrays.fill(lat, 0);
+        Arrays.fill(lon, 0);
+        Arrays.fill(offsets, 0);
+        Arrays.fill(times, 0);
+        Arrays.fill(stops, true);
+
+        assertThat(restored.points()).isEqualTo(original.points());
+        assertThat(restored.points()).extracting(RoutePoint::stoppable).contains(true, false);
+        assertThat(restored.geometry()).isEqualTo(original.geometry());
+        for (int i = 0; i < n; i++) {
+            assertThat(restored.position(i)).isEqualTo(original.point(i).point());
+            assertThat(restored.stoppableAt(i)).isEqualTo(original.point(i).stoppable());
+        }
+    }
+
+    @Test
+    void restoringFromArraysChecksTheSameRulesAsFromPoints() {
+        double[] two = {12.95, 12.96};
+        double[] lon = {77.6, 77.6};
+        double[] offsets = {0, 10};
+        double[] times = {0, 1};
+        boolean[] stops = {true, true};
+        assertThat(Route.restore(two, lon, offsets, times, stops).lastIndex()).isEqualTo(1);
+
+        assertRefused(two, lon, new double[] {0, 0}, times, stops, "offsets must increase");
+        assertRefused(two, lon, offsets, new double[] {5, 1}, stops, "times must not decrease");
+        assertRefused(two, lon, new double[] {0, Double.NaN}, times, stops, "finite offsets");
+        assertRefused(two, lon, offsets, new double[] {0, Double.POSITIVE_INFINITY}, stops, "finite times");
+        assertRefused(new double[] {95, 12.96}, lon, offsets, times, stops, "latitude in range");
+        assertRefused(two, new double[] {77.6, 190}, offsets, times, stops, "longitude in range");
+        assertRefused(new double[] {12.95}, new double[] {77.6}, new double[] {0}, new double[] {0}, new boolean[] {true},
+                "at least two points");
+        assertRefused(two, lon, offsets, times, new boolean[] {true}, "same lengths");
+        assertRefused(two, lon, new double[] {0, 10, 20}, times, stops, "same lengths");
+        double[] tooMany = new double[Route.MAX_POINTS + 1];
+        assertRefused(tooMany, tooMany, tooMany, tooMany, new boolean[Route.MAX_POINTS + 1], "at most MAX_POINTS");
+    }
+
+    private static void assertRefused(double[] lat, double[] lon, double[] offsets, double[] times, boolean[] stops,
+                                      String rule) {
+        assertThatThrownBy(() -> Route.restore(lat, lon, offsets, times, stops)).as(rule)
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void thePointListsAreReadOnly() {
+        Route route = TestTrips.routeOfPoints(3);
+        assertThatThrownBy(() -> route.points().add(route.point(0))).isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(() -> route.geometry().set(0, route.position(1))).isInstanceOf(UnsupportedOperationException.class);
     }
 }

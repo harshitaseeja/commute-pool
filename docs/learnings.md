@@ -184,3 +184,87 @@ results.
 reports `tail`'s status, not the simulator's. The routing run had failed (rightly) on a
 zero-length route, and the old routes file got published. Tools should fail loudly (non-zero
 exit, refuse unknown options, refuse more than 1% unroutable trips), and scripts must look.
+
+## A filter is only safe if the rules say so
+Search may skip trips in the database only if no skipped trip could have been offered. Instead
+of picking radii that "look right", the matcher now states its own necessary conditions: every
+pickup lies within the walk radius (no walk is shorter than the straight line), and every drop
+lies within `(1 − minMatch) × distance(start, destination)` of the destination (that's what a
+match of at least minMatch means). The database filter is built from those, widened for its own
+approximations, and a property test checks every offer against them. Then we ran the old and new
+search side by side on the same data and compared all 3,764 offers.
+
+## Geography is convenient, not free
+PostGIS `geography` measures on the Earth's spheroid, so it works anywhere with metres. On our
+~460-point routes the same `ST_DWithin` was 17× slower than on lines projected to UTM metres. For
+one city, project once (UTM zone 43N for Bengaluru) and measure in metres; the price is that
+another city needs its own projection.
+
+## Index the shape you need, not the shape you have
+A route needs ~460 points for booking (seat indices) but only ~31 to answer "does it pass within
+1 km?". A Douglas–Peucker copy at 25 m tolerance is 14× smaller, fits in the row instead of a
+TOAST table, and made the exact check 7× faster. It stays safe because every search radius is
+widened by the same 25 m. Postgres keeps the copy in a generated column, so it can't drift.
+
+## Splitting big geometries isn't always the fix
+PostGIS's advice for long lines is to split them so their bounding boxes are tight. It didn't help
+here: the trips found weren't false hits, they really do pass the rider, because Bengaluru's
+commutes share a few corridors. Know which problem you have (loose boxes, or genuinely many
+matches) before applying the standard fix.
+
+## A timeout for requests also times out migrations
+The 5 s `statement_timeout` sits on every pooled connection, Flyway's too. The first migration
+that rewrote 93k rows was cancelled (and rolled back cleanly). `SET LOCAL statement_timeout = 0`
+inside the migration lifts it for that transaction only; putting it in Flyway's connection setup
+would have left the pooled connection without its cap afterwards.
+
+## Shed load early, and say so
+Spring Framework 7's `@ConcurrencyLimit` caps how many searches run at once. Its default *blocks*
+the next caller, which is just a hidden queue; `policy = REJECT` refuses it immediately, and we
+answer 503 with `Retry-After`. Size it with Little's law: in-flight requests = throughput ×
+latency.
+
+## Ties need a rule too
+Comparing the old and new search showed the same offers in different orders. Many drivers share a
+road, so scores tie exactly, and the order of tied offers (and which ones made the top 20)
+depended on the order the database returned rows. A comparator used to cut a list must be a
+total order: score, then earlier pickup, then trip id.
+
+## Find the best twenty without scoring everything
+When hundreds of trips match and we show twenty, most of the work is wasted. If each candidate
+comes with a cheap upper bound on its score, load them best bound first and stop once the
+twentieth best real score beats every bound left: the answer is exact, and the rest is never
+touched. Search engines do the same (Lucene's block-max WAND). The bound must be provably
+never too low; we test that with properties, and test the stop rule with a case where the bound
+is loose on purpose, because a test where bound order equals score order can't tell "stop when
+twenty are in hand" from the real rule. It couldn't: the mutation passed the first test.
+
+## Lower bounds are widening in reverse
+The filter widens radii so it never misses a trip; the ranking needs distances that never
+overstate. Same reasoning backwards: a route point is no nearer than the simplified corridor less
+its tolerance, and haversine is no shorter than UTM metres divided by the projection margin.
+
+## Enforce the contract you depend on, at the boundary
+"No walk is shorter than the straight line" started as a comment on the walking port. Once
+search skipped trips because of it, a future adapter (a precomputed grid table) that undershoots
+would silently hide offers. So the matcher now floors walks and drop distances at the straight
+line, and the property test runs with deliberately dishonest adapters. A rule that only lives in
+Javadoc is a hope, not a guarantee.
+
+## Size caches from what you measured, not what you guessed
+The route cache was sized from an estimate (~37 KB a route). A heap histogram said ~44 KB, and
+`GC.heap_info`'s "used" (3 GB) was mostly garbage, not cache. Now the cache takes a share of
+whatever heap the JVM has, at the measured size, so the same build fits a 4 GB laptop and a
+512 MB free host.
+
+## The bottleneck moves; follow it
+M1 took five fixes, each aimed at what the last measurement blamed: the scan (filter in
+PostGIS), then the number of trips loaded (top-k), then Postgres sending routes (cache), then the
+cache being too small (compact routes). Each fix made the next bottleneck visible. Tier B went from
+1 search in 61 at 1/s to 96% at 100/s. Guessing the final design up front would likely have built
+H3 cells, and missed that most of the cost was moving bytes, not finding trips.
+
+## Objects cost more than their data
+A route point is 33 bytes of data. As a `RoutePoint` plus a `GeoPoint` it cost ~80 bytes: two
+object headers, references, padding. Five primitive arrays brought a cached route from 44 KB to
+17 KB, which is what let the whole morning fit in memory.

@@ -101,7 +101,8 @@
         if (!ok) return setStatus(problemText(body), true);
         $("offers").replaceChildren(...body.offers.map(renderOffer));
         setStatus(body.offers.length
-            ? `${body.offers.length} offer(s) from ${body.tripsConsidered} trips checked.`
+            ? `${body.offers.length} offer(s) from ${body.tripsConsidered} trips checked`
+              + (body.tripsSkipped ? ` (${body.tripsSkipped} more skipped: none could beat these).` : ".")
             : `No rides. ${body.tripsConsidered} trips checked:\n` + whyNot(body.rejections));
         if (body.offers.length) $("offers").firstChild.querySelector("button").click();
     }

@@ -2,17 +2,21 @@ package io.github.harshitaseeja.commutepool.app.adapter.in.web;
 
 import io.github.harshitaseeja.commutepool.application.BookingIdInUseException;
 import io.github.harshitaseeja.commutepool.application.PickupPassedException;
+import io.github.harshitaseeja.commutepool.application.SearchTooSlowException;
 import io.github.harshitaseeja.commutepool.application.TripBusyException;
 import io.github.harshitaseeja.commutepool.application.TripIdInUseException;
 import io.github.harshitaseeja.commutepool.application.TripNotFoundException;
 import io.github.harshitaseeja.commutepool.trip.NoSeatsLeftException;
 import io.github.harshitaseeja.commutepool.trip.RiderAlreadyBookedException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.resilience.InvocationRejectedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
@@ -24,6 +28,8 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
  */
 @RestControllerAdvice
 class ApiErrors extends ResponseEntityExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(ApiErrors.class);
 
     @ExceptionHandler
     ProblemDetail tripNotFound(TripNotFoundException e) {
@@ -64,22 +70,34 @@ class ApiErrors extends ResponseEntityExceptionHandler {
 
     /** The trip stayed locked by other bookings for longer than lock_timeout: retry shortly. */
     @ExceptionHandler
-    ResponseEntity<ProblemDetail> busy(TripBusyException e) {
+    ResponseEntity<ProblemDetail> tripBusy(TripBusyException e) {
         return retryShortly("Trip busy", "Too many bookings for this trip at once; retry.");
     }
 
     /**
-     * The store can't be reached right now: every connection stayed busy for the pool's wait, or
-     * the database is down. Spring's storage-neutral type, so this class doesn't know it's JDBC.
+     * The service is too busy for this request right now; it may succeed in a moment:
+     * <ul>
+     *   <li>{@link DataAccessResourceFailureException}: every connection stayed busy for the pool's
+     *       wait, or the database is down (Spring's storage-neutral type, so this class doesn't know
+     *       it's JDBC);</li>
+     *   <li>{@link QueryTimeoutException}: a query ran past the statement timeout;</li>
+     *   <li>{@link InvocationRejectedException}: too many searches already running
+     *       ({@code @ConcurrencyLimit}), shed early (ADR-0007).</li>
+     * </ul>
      */
-    @ExceptionHandler
-    ResponseEntity<ProblemDetail> overloaded(DataAccessResourceFailureException e) {
+    @ExceptionHandler({DataAccessResourceFailureException.class, QueryTimeoutException.class,
+            InvocationRejectedException.class})
+    ResponseEntity<ProblemDetail> busy(RuntimeException e) {
         return retryShortly("Busy", "The service is busy; retry.");
     }
 
-    /** A query ran past the statement timeout: the database is overloaded (or search is too slow). */
+    /**
+     * Logged, unlike the others: a search that is heavy by nature (few offers, so every candidate
+     * is loaded) may run out of time on every retry, and the log is how we would notice.
+     */
     @ExceptionHandler
-    ResponseEntity<ProblemDetail> tooSlow(QueryTimeoutException e) {
+    ResponseEntity<ProblemDetail> searchTooSlow(SearchTooSlowException e) {
+        log.warn("Search gave up: {}", e.getMessage());
         return retryShortly("Busy", "The service is busy; retry.");
     }
 

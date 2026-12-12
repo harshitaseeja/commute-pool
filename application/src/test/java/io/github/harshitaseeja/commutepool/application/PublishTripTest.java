@@ -1,5 +1,7 @@
 package io.github.harshitaseeja.commutepool.application;
 
+import io.github.harshitaseeja.commutepool.geo.GeoPoint;
+import io.github.harshitaseeja.commutepool.geo.ServiceArea;
 import io.github.harshitaseeja.commutepool.trip.StopPolicy;
 import io.github.harshitaseeja.commutepool.trip.TripId;
 import io.github.harshitaseeja.commutepool.trip.Vertex;
@@ -19,7 +21,7 @@ class PublishTripTest {
 
     private final FakeTransactions transactions = new FakeTransactions();
     private final InMemoryTrips trips = new InMemoryTrips(transactions);
-    private final PublishTrip publishTrip = new PublishTrip(trips, transactions, StopPolicy.ANYWHERE, CLOCK);
+    private final PublishTrip publishTrip = new PublishTrip(trips, transactions, StopPolicy.ANYWHERE, ServiceArea.BENGALURU, CLOCK);
 
     @Test
     void storesTheTripWithItsRouteDensified() {
@@ -76,5 +78,15 @@ class PublishTripTest {
         assertThatThrownBy(() -> publishTrip.publish(
                 new PublishTrip.Command(Fixtures.tripId(), EASTBOUND, NOW.minusSeconds(1), 3)))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aRouteThatLeavesTheServiceAreaIsRefusedAndNothingIsStored() {
+        List<Vertex> toMysuru = List.of(new Vertex(new GeoPoint(12.95, 77.60), 0), new Vertex(new GeoPoint(12.30, 76.64), 6_000));
+        TripId id = Fixtures.tripId();
+
+        assertThatThrownBy(() -> publishTrip.publish(new PublishTrip.Command(id, toMysuru, DEPARTURE, 3)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("service area");
+        assertThat(trips.findById(id, NOW)).isEmpty();
     }
 }

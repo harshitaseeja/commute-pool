@@ -1,6 +1,8 @@
 package io.github.harshitaseeja.commutepool.matching;
 
 import io.github.harshitaseeja.commutepool.testing.TestIds;
+import io.github.harshitaseeja.commutepool.geo.Circle;
+import io.github.harshitaseeja.commutepool.geo.Distance;
 import io.github.harshitaseeja.commutepool.geo.GeoPoint;
 import io.github.harshitaseeja.commutepool.rider.RiderId;
 import io.github.harshitaseeja.commutepool.trip.BookingId;
@@ -233,5 +235,33 @@ class TripMatcherTest {
         assertThat(trip.route().point(0).point()).isEqualTo(WEST_END);
         assertThat(trip.route().point(trip.route().lastIndex()).point()).isEqualTo(EAST_END);
         assertThat(trip.departure()).isEqualTo(DEPARTURE);
+    }
+
+    @Test
+    void theDropAreaShrinksAsTheRiderAsksForMoreOfTheWay() {
+        double homeToOffice = Distance.meters(HOME, OFFICE);
+        RideQuery half = query(HOME, OFFICE, LEAVE_0832);
+        RideQuery all = new RideQuery(HOME, OFFICE, LEAVE_0832, SearchSettings.defaults().withMinMatch(1.0));
+        RideQuery any = new RideQuery(HOME, OFFICE, LEAVE_0832, SearchSettings.defaults().withMinMatch(0.0));
+
+        assertThat(MATCHER.searchBounds(half).dropArea()).isEqualTo(new Circle(OFFICE, 0.5 * homeToOffice));
+        assertThat(MATCHER.searchBounds(all).dropArea().radiusMeters()).isZero();
+        assertThat(MATCHER.searchBounds(any).dropArea().radiusMeters()).isEqualTo(homeToOffice);
+    }
+
+    @Test
+    void theDropAreaOfASearchGoingNowhereIsJustTheDestination() {
+        assertThat(MATCHER.searchBounds(query(HOME, HOME, LEAVE_0832)).dropArea()).isEqualTo(new Circle(HOME, 0));
+    }
+
+    @Test
+    void theDropAreaUsesTheDistancePortNotTheStraightLine() {
+        DistanceToDestination doubled = (points, destination) ->
+                points.stream().mapToDouble(p -> 2 * Distance.meters(p, destination)).toArray();
+        TripMatcher roads = new TripMatcher(StraightLineWalking.withDetour(1.0), doubled, TrafficModel.EMPTY_ROADS,
+                new ShortestWalkPickup());
+
+        assertThat(roads.searchBounds(query(HOME, OFFICE, LEAVE_0832)).dropArea().radiusMeters())
+                .isCloseTo(Distance.meters(HOME, OFFICE), within(1e-6));
     }
 }

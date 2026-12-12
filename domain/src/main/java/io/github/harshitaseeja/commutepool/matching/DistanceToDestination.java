@@ -12,6 +12,10 @@ import java.util.List;
  * <p>One-to-many on purpose: matching asks about every point of a route at once, and a road
  * distance adapter (open problem 8) answers that as one routing call, not hundreds. v1 uses the
  * straight line.
+ *
+ * <p>Contract: a distance is never shorter than the straight line ({@link Distance#meters}).
+ * Search relies on it ({@link TripMatcher#searchBounds}), so the matcher enforces it where it
+ * matters: an offer's drop counts as at least the straight line from the destination.
  */
 @FunctionalInterface
 public interface DistanceToDestination {

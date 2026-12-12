@@ -1,5 +1,6 @@
 package io.github.harshitaseeja.commutepool.application;
 
+import io.github.harshitaseeja.commutepool.geo.ServiceArea;
 import io.github.harshitaseeja.commutepool.matching.TrafficModel;
 import io.github.harshitaseeja.commutepool.rider.RiderId;
 import io.github.harshitaseeja.commutepool.trip.BookingId;
@@ -31,7 +32,7 @@ class BookSeatTest {
 
     @BeforeEach
     void oneSeatTrip() {
-        new PublishTrip(trips, transactions, StopPolicy.ANYWHERE, CLOCK)
+        new PublishTrip(trips, transactions, StopPolicy.ANYWHERE, ServiceArea.BENGALURU, CLOCK)
                 .publish(new PublishTrip.Command(tripId, EASTBOUND, DEPARTURE, 1));
         trips.bookingWrites = 0;
     }
@@ -79,7 +80,7 @@ class BookSeatTest {
     @Test
     void bookingIdAlreadyUsedOnAnotherTripIsRefused() {
         TripId other = Fixtures.tripId();
-        new PublishTrip(trips, transactions, StopPolicy.ANYWHERE, CLOCK)
+        new PublishTrip(trips, transactions, StopPolicy.ANYWHERE, ServiceArea.BENGALURU, CLOCK)
                 .publish(new PublishTrip.Command(other, EASTBOUND, DEPARTURE, 1));
         BookingId shared = bookingId();
         bookSeat.book(command(tripId, shared, riderId()));

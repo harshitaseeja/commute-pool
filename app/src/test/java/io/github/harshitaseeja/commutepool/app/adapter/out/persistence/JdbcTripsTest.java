@@ -4,8 +4,13 @@ import io.github.harshitaseeja.commutepool.app.PostgresContainer;
 import io.github.harshitaseeja.commutepool.application.BookingIdInUseException;
 import io.github.harshitaseeja.commutepool.application.Transactions;
 import io.github.harshitaseeja.commutepool.application.TripBusyException;
+import io.github.harshitaseeja.commutepool.application.TripCandidate;
+import io.github.harshitaseeja.commutepool.application.TripFilter;
 import io.github.harshitaseeja.commutepool.application.Trips;
+import io.github.harshitaseeja.commutepool.geo.Circle;
+import io.github.harshitaseeja.commutepool.geo.Distance;
 import io.github.harshitaseeja.commutepool.geo.GeoPoint;
+import io.github.harshitaseeja.commutepool.matching.PickupWindow;
 import io.github.harshitaseeja.commutepool.rider.RiderId;
 import io.github.harshitaseeja.commutepool.trip.Booking;
 import io.github.harshitaseeja.commutepool.trip.BookingId;
@@ -24,6 +29,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -53,9 +59,18 @@ class JdbcTripsTest {
         return NOW.plus(Duration.ofDays(1_000 + dayOffset));
     }
 
+    private static final GeoPoint ROUTE_START = new GeoPoint(12.95, 77.60);
+    private static final GeoPoint ROUTE_END = new GeoPoint(12.9512, 77.6345);
+
+    /** Pickup and drop areas the test route passes through, and the window [from, to]. */
+    private static TripFilter onTheRoute(Instant from, Instant to) {
+        return new TripFilter(new Circle(ROUTE_START, 100), new Circle(ROUTE_END, 100), new PickupWindow(from, to));
+    }
+
+    /** ~3.7 km east in 400 s, stoppable for the first ~2.2 km. */
     private static Trip trip(Instant departure, int seats) {
-        Route route = Route.densify(List.of(new Vertex(new GeoPoint(12.95, 77.60), 0),
-                new Vertex(new GeoPoint(12.9512, 77.6345), 400)), 50, p -> p.lon() < 77.62);
+        Route route = Route.densify(List.of(new Vertex(ROUTE_START, 0), new Vertex(ROUTE_END, 400)), 50,
+                p -> p.lon() < 77.62);
         return Trip.publish(new TripId(UUID.randomUUID()), route, departure, seats);
     }
 
@@ -123,21 +138,184 @@ class JdbcTripsTest {
     }
 
     @Test
-    void searchScanFindsTripsStillOnTheRoadInTheWindow() {
+    void searchFindsTripsStillOnTheRoadInTheWindow() {
         // Each test trip takes 400 s on empty roads, so at most 1,000 s in the worst traffic.
         Instant pickup = departure(6);
         Trip finishedLongBefore = trip(pickup.minusSeconds(1_001), 2);
         Trip mightStillBeDriving = trip(pickup.minusSeconds(999), 2);
         Trip leavesAtTheEnd = trip(pickup.plusSeconds(600), 2);
         Trip leavesTooLate = trip(pickup.plusSeconds(601), 2);
-        mightStillBeDriving.book(bookingId(), riderId(), new SeatInterval(1, 4), 1, NOW);
         List.of(finishedLongBefore, mightStillBeDriving, leavesAtTheEnd, leavesTooLate).forEach(trips::addIfAbsent);
 
-        List<Trip> found = trips.couldBeDrivingBetween(pickup, pickup.plusSeconds(600), NOW);
+        assertThat(ids(trips.candidates(onTheRoute(pickup, pickup.plusSeconds(600)))))
+                .containsExactlyInAnyOrder(mightStillBeDriving.id(), leavesAtTheEnd.id());
+    }
 
-        assertThat(found).containsExactly(mightStillBeDriving, leavesAtTheEnd);
-        assertThat(found.getFirst().bookings()).hasSize(1);
-        assertThat(found.getLast().bookings()).isEmpty();
+    @Test
+    void findAllLoadsTripsWithTheirBookingsAndLeavesOutUnknownIds() {
+        Trip booked = trip(departure(15), 2);
+        Trip empty = trip(departure(15), 2);
+        booked.book(bookingId(), riderId(), new SeatInterval(1, 4), 1, NOW);
+        trips.addIfAbsent(booked);
+        trips.addIfAbsent(empty);
+
+        List<Trip> found = trips.findAll(List.of(booked.id(), new TripId(UUID.randomUUID()), empty.id()), NOW);
+
+        assertThat(found).containsExactlyInAnyOrder(booked, empty);
+        assertThat(found).filteredOn(booked::equals).singleElement().satisfies(t -> assertThat(t.bookings()).hasSize(1));
+        assertThat(trips.findAll(List.of(), NOW)).isEmpty();
+    }
+
+    /**
+     * Search reads a route from the database once, then from memory (ADR-0009); booking always
+     * reads the row. Shown by changing the stored route behind the adapter's back, which the
+     * domain never does.
+     */
+    @Test
+    void searchReusesALoadedRouteButBookingReadsTheRow() {
+        Trip trip = trip(departure(17), 2);
+        trips.addIfAbsent(trip);
+        trips.findAll(List.of(trip.id()), NOW); // loads and caches the route
+        jdbc.sql("update trip set point_lat = array(select x + 0.001 from unnest(point_lat) as x) where id = ?")
+                .param(trip.id().value()).update();
+
+        Route searched = trips.findAll(List.of(trip.id()), NOW).getFirst().route();
+        Route booked = trips.findById(trip.id(), NOW).orElseThrow().route();
+
+        assertThat(searched.points()).isEqualTo(trip.route().points());
+        assertThat(booked.point(0).point().lat()).isEqualTo(trip.route().point(0).point().lat() + 0.001);
+    }
+
+    /**
+     * Search ranks candidates by the best score they could reach (ADR-0008), from bounds the
+     * database computes on the simplified corridor. They must never claim a route is further away
+     * or shorter than it is.
+     */
+    @Test
+    void candidateBoundsNeverOverstateDistancesOrUnderstateLength() {
+        Instant when = departure(16);
+        Trip trip = trip(when, 2);
+        trips.addIfAbsent(trip);
+        GeoPoint north = new GeoPoint(12.957, 77.615); // ~700 m north of the road
+        GeoPoint east = new GeoPoint(12.953, 77.66);   // ~2.8 km beyond the route's end
+
+        TripCandidate c = trips.candidates(within(new Circle(north, 1_000), new Circle(east, 5_000), when)).stream()
+                .filter(x -> x.tripId().equals(trip.id())).findFirst().orElseThrow();
+
+        assertThat(c.startToRouteAtLeast()).isLessThanOrEqualTo(closestApproach(trip, north)).isGreaterThan(600);
+        assertThat(c.destinationToRouteAtLeast()).isLessThanOrEqualTo(closestApproach(trip, east)).isGreaterThan(2_600);
+        assertThat(c.routeMetersAtMost()).isEqualTo(trip.route().lengthMeters());
+    }
+
+    /**
+     * The bounds must stay safe where the corridor differs from the route: 22 m wiggles that
+     * simplification flattens (only subtracting the tolerance keeps a point beyond a cut-off corner
+     * honest), and 25 km east, where UTM reads ~50 m long (only the 1% margin covers that).
+     */
+    @Test
+    void candidateBoundsStaySafeWhereTheCorridorAndProjectionDiffer() {
+        List<Vertex> wiggles = new ArrayList<>();
+        for (int i = 0; i <= 100; i++) {
+            wiggles.add(new Vertex(new GeoPoint(12.95 + (i % 2) * 0.0002, 77.60 + i * 0.00046), i * 5));
+        }
+        Instant when = departure(18);
+        Trip trip = Trip.publish(new TripId(UUID.randomUUID()), Route.densify(wiggles, 50, p -> true), when, 2);
+        trips.addIfAbsent(trip);
+        GeoPoint beyondACorner = new GeoPoint(12.9502 + 0.003, 77.60 + 51 * 0.00046); // ~330 m north of corner 51
+        GeoPoint farEast = new GeoPoint(12.95, 77.876);                                // ~25 km east of the end
+        double toCorner = closestApproach(trip, beyondACorner);
+        double toEnd = closestApproach(trip, farEast);
+
+        TripCandidate c = trips.candidates(within(new Circle(beyondACorner, toCorner + 100),
+                        new Circle(farEast, toEnd + 100), when)).stream()
+                .filter(x -> x.tripId().equals(trip.id())).findFirst().orElseThrow();
+
+        assertThat(c.startToRouteAtLeast()).isLessThanOrEqualTo(toCorner).isGreaterThan(toCorner - 40);
+        assertThat(c.destinationToRouteAtLeast()).isLessThanOrEqualTo(toEnd).isGreaterThan(toEnd * 0.98);
+    }
+
+    @Test
+    void searchFindsARoutePassingJustInsideThePickupRadius() {
+        Instant when = departure(11);
+        Trip trip = trip(when, 2);
+        trips.addIfAbsent(trip);
+        GeoPoint northOfRoute = new GeoPoint(12.959, 77.61); // ~1 km north of the road
+        double toRoad = closestApproach(trip, northOfRoute);
+
+        Circle justInside = new Circle(northOfRoute, toRoad);
+        Circle wellOutside = new Circle(northOfRoute, toRoad - 150);
+
+        assertThat(ids(trips.candidates(within(justInside, new Circle(ROUTE_END, 100), when)))).contains(trip.id());
+        assertThat(ids(trips.candidates(within(wellOutside, new Circle(ROUTE_END, 100), when)))).doesNotContain(trip.id());
+    }
+
+    /**
+     * East–west, UTM 43N measures ~0.2% longer than our haversine here. Over a 25 km radius (a
+     * long commute at a low minMatch) that is ~50 m, more than the corridor tolerance: only the
+     * adapter's 1% margin keeps this trip.
+     */
+    @Test
+    void searchKeepsARouteJustInsideALargeRadiusEastOfIt() {
+        Instant when = departure(14);
+        Trip trip = trip(when, 2);
+        trips.addIfAbsent(trip);
+        GeoPoint farEast = new GeoPoint(12.9512, 77.865); // ~25 km east of the route's end
+
+        assertThat(ids(trips.candidates(within(new Circle(ROUTE_START, 100),
+                new Circle(farEast, closestApproach(trip, farEast)), when)))).contains(trip.id());
+    }
+
+    @Test
+    void searchNeedsTheRouteToPassThroughBothAreas() {
+        Instant when = departure(12);
+        Trip trip = trip(when, 2);
+        trips.addIfAbsent(trip);
+        Circle elsewhere = new Circle(new GeoPoint(13.05, 77.60), 1_000); // ~11 km north
+
+        assertThat(ids(trips.candidates(within(new Circle(ROUTE_START, 100), elsewhere, when)))).doesNotContain(trip.id());
+        assertThat(ids(trips.candidates(within(elsewhere, new Circle(ROUTE_END, 100), when)))).doesNotContain(trip.id());
+        assertThat(ids(trips.candidates(onTheRoute(when, when)))).contains(trip.id());
+    }
+
+    /** A filter for these two areas, with a one-minute window from {@code from}. */
+    private static TripFilter within(Circle pickupArea, Circle dropArea, Instant from) {
+        return new TripFilter(pickupArea, dropArea, new PickupWindow(from, from.plusSeconds(60)));
+    }
+
+    private static List<TripId> ids(List<TripCandidate> candidates) {
+        return candidates.stream().map(TripCandidate::tripId).toList();
+    }
+
+    /** The straight-line distance from {@code p} to the nearest point of the trip's route. */
+    private static double closestApproach(Trip trip, GeoPoint p) {
+        return trip.route().geometry().stream().mapToDouble(q -> Distance.meters(p, q)).min().orElseThrow();
+    }
+
+    @Test
+    void theStoredCorridorStaysWithinItsToleranceOfTheRoute() {
+        // A zigzag that simplification must cut: 40 m wiggles every 50 m for ~5 km.
+        List<Vertex> zigzag = new ArrayList<>();
+        for (int i = 0; i <= 100; i++) {
+            zigzag.add(new Vertex(new GeoPoint(12.95 + (i % 2) * 0.00036, 77.60 + i * 0.00046), i * 5));
+        }
+        Trip trip = Trip.publish(new TripId(UUID.randomUUID()), Route.densify(zigzag, 50, p -> true), departure(13), 2);
+        trips.addIfAbsent(trip);
+
+        var stored = jdbc.sql("""
+                        select free_flow_seconds, route_meters,
+                               ST_NPoints(corridor) as corridor_points,
+                               cardinality(point_lat) as points,
+                               ST_HausdorffDistance(corridor, ST_Transform(ST_SetSRID(ST_MakeLine(array(
+                                   select ST_MakePoint(x, y) from unnest(point_lon, point_lat) as p(x, y))), 4326), 32643))
+                                   as furthest_m,
+                               route_corridor_tolerance_m() as tolerance_m
+                        from trip where id = ?""")
+                .param(trip.id().value()).query().singleRow();
+
+        assertThat((double) stored.get("free_flow_seconds")).isEqualTo(trip.route().freeFlowSeconds());
+        assertThat((double) stored.get("route_meters")).isEqualTo(trip.route().lengthMeters());
+        assertThat((int) stored.get("corridor_points")).isLessThan((int) stored.get("points"));
+        assertThat((double) stored.get("furthest_m")).isLessThanOrEqualTo((double) stored.get("tolerance_m"));
     }
 
     @Test
@@ -152,7 +330,7 @@ class JdbcTripsTest {
                     .params(UUID.randomUUID(), trip.id().value(), UUID.randomUUID()).update();
         }
 
-        assertThat(trips.couldBeDrivingBetween(when, when.plusSeconds(60), NOW)).doesNotContain(trip);
+        assertThat(trips.findAll(List.of(trip.id()), NOW)).isEmpty();
         assertThatThrownBy(() -> trips.findById(trip.id(), NOW)).isInstanceOf(CorruptTripException.class);
     }
 
