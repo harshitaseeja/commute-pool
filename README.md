@@ -29,6 +29,9 @@ Java 25 · Spring Boot 4.2 · Postgres 18 + PostGIS · Redis (optional) · Graph
 | Search after PostGIS corridors, top-k, route cache (003) | 96% at 100/s, p95 225 ms, p99 405 ms |
 | Live positions (004) | 3,000 reports/s, rider sees it in 6 ms p50 / 52 ms p99, ~half a core |
 | Search with real footpath walks and traffic (005) | ≈60/s at ≥ 93% (≈100/s with straight-line walks) |
+| Match rate at demo density (006) | 93% of searches find a ride (98% with a 2 km walk) |
+| Postgres paused 30 s (006) | live positions unaffected; searches refused (69% in < 0.1 s, the rest after the 2 s pool wait); answering again within a second |
+| Redis paused 30 s, two servers (006) | reports fail fast (503 in 0.5 s); fresh positions as soon as it's back |
 
 ## Layout
 
@@ -60,6 +63,7 @@ Demo extras (replays, the booking cap): `SPRING_PROFILES_ACTIVE=demo`. Real walk
 - `docs/experiments/`: every load test and what it changed.
 - `docs/case-studies/`: how others do it (Uber, BlaBlaCar, Gojek, Strava's privacy zones…).
 - `docs/learnings.md`: what we learned, in our own words.
-- `docs/case-study.md`: the whole story on one page.
+- `docs/case-study.md`: the whole story on one page; `docs/retrospective.md`: what we'd change,
+  and the design at 10× and 100×.
 - `docs/decisions-for-review.md`: calls made during the overnight build, for review.
 - `deploy/`: hosting on a free VM, or Render + Neon.

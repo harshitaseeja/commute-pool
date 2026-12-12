@@ -7,6 +7,32 @@ the rest are small enough to live only here.
 Legend: **[A]** assumption about the world or the product, **[D]** design decision,
 **[S]** scope cut (built less than the framing doc asked for, and why).
 
+## Start here: the ten calls most worth your review
+
+1. **No login anywhere** (M2). Ids act as capabilities, and the public demo adds an admin token
+   and a per-IP limit on top. Fine for a demo; the first thing to change for real users.
+2. **Traffic factor k = 1.2** (M3, ADR-0013). It's a judgement, and the manual Google Maps check
+   that would settle it is still yours to run.
+3. **Real footpath walking is opt-in** (M3). It costs ~40% of search capacity on this laptop.
+   Footpath walks on the demo VM, straight line elsewhere.
+4. **PIN locks after 5 wrong tries** (M2). This overrides the framing doc's "no lockout".
+5. **Privacy:**
+   - no stops within 300 m of a route's ends;
+   - stop numbers instead of route indices;
+   - offset zones, kept per driver;
+   - a countdown from the schedule only.
+   One known leak remains: the time from Start to the car leaving the zone (ADR-0011).
+6. **A rider who never boards stops seeing the car 300 m past the pickup** (M2).
+7. **No-show rules:** within 150 m, 3 minutes from the later of arrival and the scheduled pickup
+   (M2).
+8. **Search index on (departure, corridor)** (M3, V6). It changes M1's ADR-0007 choice.
+9. **Nothing is deployed** (M4). Hosting needs your accounts (`deploy/README.md`).
+10. **Scope cuts:**
+    - calling or texting the driver;
+    - push notifications (start reminders are logged only);
+    - OpenFreeMap tiles;
+    - an API server killed mid-trip in failure tests.
+
 ## Process
 
 - **[D] Commit per milestone** on `main`, one short line, no push. The standing instruction
@@ -143,3 +169,23 @@ Legend: **[A]** assumption about the world or the product, **[D]** design decisi
 - **[D] The nightly "tomorrow" is published at 22:00 IST** from the VM's crontab (primary), with
   the GitHub workflow as backup: GitHub switches schedules off after 60 days without repository
   activity.
+
+## M5 · Validate and look back
+
+- **[D] The match rate is measured at Tier A density** (the demo's): 93% of searches find a ride
+  with default settings. Tier B is so dense that it's ~100% and tells us nothing.
+- **[A] The match rate is optimistic.** Simulated riders come from the same home areas and hubs as
+  drivers. Treat it as an upper bound.
+- **[D] Three fixes found by failure injection** (experiment 006):
+  - **Walking:** a half-open probe after the circuit breaker's cool-off. A frozen GraphHopper
+    cost p95 1 s; now 29 ms.
+  - **Redis:** a 500 ms command timeout (the client's default is 60 s). A paused Redis made
+    reports hang, then delivered 30 s stale positions.
+  - **Postgres:** a 10 s JDBC socket timeout, so a stalled database can't hold connections
+    forever. Not re-measured. Flyway gets its own connection without it, so long migrations
+    still run (found in review).
+- **[S] Not tested:** an API server killed mid-trip (needs a load balancer locally), network
+  partitions, a full disk. A rider stream opened during a Redis outage gets a 500 instead of a
+  503 (noted, not fixed).
+- **[D] The 10× / 100× design is a write-up, not built** (as the framing doc said):
+  `docs/retrospective.md`.

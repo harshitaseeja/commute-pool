@@ -1,7 +1,8 @@
 """Summarises a timeline.py run into before / during / after a failure.
 
 Usage: python3 -I phases.py run.json <failure-start-s> <failure-end-s> [recovered-after-s]
-For each phase: outcomes per kind (counts), and latency p50 / p95 / max per kind.
+For each phase: outcomes per kind (counts), and latency p50 / p95 / max per kind. Requests are
+counted in the second they finished, not the second they started.
 """
 import json, sys, collections
 

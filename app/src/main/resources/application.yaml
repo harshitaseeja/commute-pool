@@ -14,10 +14,27 @@ spring:
       data-source-properties:
         # No single query may run longer than this (the naive search scan included).
         options: "-c statement_timeout=5000"
+        # The server enforces statement_timeout only while it runs. If it stalls (paused, network
+        # gone), the driver would wait on the socket forever, holding a connection and a search
+        # slot (experiment 006 §3). Seconds; above statement_timeout, so normal timeouts stay the
+        # server's. Not measured on its own.
+        socketTimeout: 10
   data:
     redis:
       # Only used with commute-pool.live.transport=redis.
       url: ${REDIS_URL:redis://localhost:6389}
+      # Fail fast. With the client's default (60 s), a stalled Redis held every position report
+      # open until the phone gave up, then delivered them all, 30 s stale, when it came back
+      # (experiment 006 §4). Now a report fails in 0.5 s with a 503, and the next one, 10 s
+      # later, carries a fresh position.
+      timeout: ${REDIS_TIMEOUT:500ms}
+      connect-timeout: ${REDIS_CONNECT_TIMEOUT:1s}
+  flyway:
+    # Migrations get their own plain connection, without the pool's socketTimeout: index builds
+    # set statement_timeout to 0 on purpose and may run for minutes (V3, V4, V6).
+    url: ${spring.datasource.url}
+    user: ${spring.datasource.username}
+    password: ${spring.datasource.password}
   # Java 21+ virtual threads: one cheap thread per request instead of a small fixed pool.
   threads:
     virtual:

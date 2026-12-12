@@ -26,6 +26,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -43,7 +44,10 @@ import java.util.concurrent.atomic.AtomicReference;
  * this adapter never hides an offer the fallback would show:
  * <ul>
  *   <li>GraphHopper fails, times out (headers and body both), or answers with something we can't
- *       read: fallback, and GraphHopper is left alone for {@link #COOL_OFF} (a circuit breaker);</li>
+ *       read: fallback, and GraphHopper is left alone for {@link #COOL_OFF} (a circuit breaker).
+ *       After that, one request at a time probes it until it answers (half-open), so a
+ *       still-dead GraphHopper costs one search a timeout, not every search arriving then
+ *       (experiment 006 §2);</li>
  *   <li>GraphHopper refuses this origin (4xx: a lake, the airfield) or its tree is a tiny island:
  *       fallback for this origin only, remembered for {@link #BAD_ORIGIN_FOR}, without tripping
  *       the breaker for everyone else;</li>
@@ -76,6 +80,10 @@ public final class GraphHopperWalking implements WalkingDistance {
     private final Map<GeoPoint, Instant> badOrigins = new ConcurrentHashMap<>();
     private final Map<GeoPoint, CompletableFuture<Optional<WalkingTree>>> inFlight = new ConcurrentHashMap<>();
     private final AtomicReference<Instant> coolOffUntil = new AtomicReference<>(Instant.MIN);
+    /** Set when GraphHopper failed; cleared by the next success. */
+    private volatile boolean broken;
+    /** While broken, one request at a time probes GraphHopper; everyone else falls back (half-open). */
+    private final AtomicBoolean probing = new AtomicBoolean();
     private final AtomicLong fallbacks = new AtomicLong();
 
     public GraphHopperWalking(HttpClient http, String baseUrl, Duration timeout, double metersPerSecond,
@@ -117,6 +125,20 @@ public final class GraphHopperWalking implements WalkingDistance {
         if (now.isBefore(coolOffUntil.get()) || now.isBefore(badOrigins.getOrDefault(origin, Instant.MIN))) {
             return Optional.empty();
         }
+        boolean probe = broken;
+        if (probe && !probing.compareAndSet(false, true)) {
+            return Optional.empty(); // half-open: someone else is checking whether GraphHopper is back
+        }
+        try {
+            return fetchShared(origin);
+        } finally {
+            if (probe) {
+                probing.set(false);
+            }
+        }
+    }
+
+    private Optional<WalkingTree> fetchShared(GeoPoint origin) {
         CompletableFuture<Optional<WalkingTree>> mine = new CompletableFuture<>();
         CompletableFuture<Optional<WalkingTree>> shared = inFlight.putIfAbsent(origin, mine);
         if (shared != null) {
@@ -152,6 +174,9 @@ public final class GraphHopperWalking implements WalkingDistance {
                 HttpRequest.newBuilder(URI.create(url)).timeout(timeout).build(), HttpResponse.BodyHandlers.ofString());
         try {
             HttpResponse<String> response = call.get(timeout.toMillis(), TimeUnit.MILLISECONDS); // the body too
+            if (response.statusCode() < 500) {
+                broken = false; // it answered, even if not with a tree: GraphHopper is up
+            }
             if (response.statusCode() >= 400 && response.statusCode() < 500) {
                 return badOrigin(origin, "HTTP " + response.statusCode());
             }
@@ -183,7 +208,12 @@ public final class GraphHopperWalking implements WalkingDistance {
         return Optional.empty();
     }
 
+    /**
+     * Opens the breaker. A request that was already waiting when a probe succeeded can still time
+     * out and open it again for one cool-off: rare, and harmless (walks fall back meanwhile).
+     */
     private Optional<WalkingTree> failed(String why) {
+        broken = true;
         Instant until = clock.instant().plus(COOL_OFF);
         if (coolOffUntil.getAndSet(until).isBefore(clock.instant())) {
             log.warn("GraphHopper walking failed ({}); straight-line walks for {} s ({} fallback walks so far)",

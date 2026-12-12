@@ -1,9 +1,9 @@
-"""Runs a seeded sample of Tier B rider searches against the API and records what each found.
+"""Runs a seeded sample of rider searches against the API and records what each found.
 
 Usage: python3 -I searches.py <queries.jsonl> <day YYYY-MM-DD> <n> <label> <out-dir> [extra query string]
-Writes <out-dir>/<label>.jsonl: one line per search with the offer count, the best offer's walk,
+Writes <out-dir>/<label>.jsonl: one line per search with the offer count, the top offer's walk,
 match, pickup ETA and trip, and the rejection counts. Run once per API configuration, then
-summarise.py compares the files.
+../005-results/summarise.py compares the files.
 """
 import json, random, sys, urllib.request, datetime
 

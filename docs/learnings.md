@@ -350,3 +350,27 @@ A concurrency test began failing in the full suite. The first fix tripled its ti
 still failed. The real cause: the JDK's HTTP client defaults to HTTP/2, and over plain HTTP it
 can hold a second request until the first connection's upgrade settles. The first request was
 deliberately stuck, so the second never started. HTTP/1.1, one connection per request, fixed it.
+
+## Defaults are decisions someone else made
+A Redis client that waits 60 s, and a JDBC driver with no socket timeout. Both are reasonable
+defaults for someone, and both turned a 30 s outage into hung requests and stale data for us.
+Every remote call needs a timeout chosen for what's on the other end of the request: half a
+second for a cache on the same network, a few seconds for a database query, and a breaker in
+front of anything optional.
+
+## A breaker that reopens to everyone isn't much of a breaker
+After its cool-off, our walking circuit breaker let every search through to a still-frozen
+GraphHopper, and each waited out the full timeout: p95 1 s every 10 s. Half-open means one
+request probes and everyone else keeps the fallback until it answers.
+
+## Keep the live path independent of the slow, precious thing
+Positions never touch Postgres, so with Postgres paused for 30 s, cars kept reporting and riders
+already watching kept seeing them, without a single error. Only new streams failed (opening one
+reads the booking). That was a design choice in M2 for load; in M5 it
+turned out to be a resilience choice too.
+
+## Shedding is what lets a system come back
+With Postgres at a sixth of its CPU, search answered half the riders and told the others to
+retry at once. When the CPU came back, there was no queue to drain, so it was healthy in the
+next second. A system that queues everything during an overload spends the time after it
+answering requests whose callers have already left.

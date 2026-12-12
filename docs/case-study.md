@@ -63,6 +63,16 @@ how far the activity travelled inside the zone. So:
 "watch a trip": tomorrow's booking replayed now at ×10 through the real live path, with a bot
 driver that boards you with your PIN.
 
+**Breaking it on purpose (M5).** We paused Postgres, froze GraphHopper and paused Redis under
+load:
+- **Postgres paused:** cars kept reporting and riders kept seeing them, since positions never
+  touch Postgres. Searches were refused, most at once, and answered again within a second of
+  Postgres coming back.
+- **Fixes found:** a circuit breaker that let everyone retry at once (p95 1 s → 29 ms with a
+  half-open probe), and a Redis client whose 60 s default timeout turned a pause into 30 s-stale
+  positions (now 500 ms).
+- **Match rate:** 93% of searches find a ride at the demo's density.
+
 ## What we'd do differently
 
 - **Test with the data shape you'll have, not the one you happen to have.** One busy day in the
@@ -77,7 +87,7 @@ driver that boards you with your PIN.
 
 ## At 10× and 100×
 
-See the retrospective (`docs/retrospective.md`, M5). In short:
+See `docs/retrospective.md`. In short:
 - At Tier C (a million trips a day across cities), search shards by city and day, and the
   candidates query moves to read replicas.
 - Live positions move to a partitioned stream.

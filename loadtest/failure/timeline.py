@@ -9,8 +9,9 @@ Usage:
       [--search-rate 20 --queries data/queries/tier_a.jsonl --day 2026-12-14] \\
       [--live-trips 100 --routes data/routes/tier_a.jsonl --api http://localhost:8081 --watch-api ...]
 
-Prints, every 5 s, what happened in those seconds; writes every second to --out. A failure is
-injected from outside (a shell script pauses a container or a process) while this runs.
+Prints, every 5 s, what happened in those seconds; writes every second to --out. The failure:
+--fail-at S --fail-cmd "docker compose pause redis" --restore-at S2 --restore-cmd "...", run on
+this tool's own clock (which starts after trip setup), so the phases line up with the timeline.
 """
 import argparse, collections, datetime, json, random, threading, time, urllib.request, uuid
 
@@ -147,6 +148,18 @@ def report_progress(until):
         last = now
 
 
+def inject(fail_at, fail_cmd, restore_at, restore_cmd):
+    """Runs the failure and the restore at their seconds on this tool's clock."""
+    import subprocess
+    time.sleep(max(0, start + fail_at - time.time()))
+    subprocess.run(fail_cmd, shell=True, check=False)
+    print(f"t={int(time.time() - start)}s injected: {fail_cmd}", flush=True)
+    if restore_cmd:
+        time.sleep(max(0, start + restore_at - time.time()))
+        subprocess.run(restore_cmd, shell=True, check=False)
+        print(f"t={int(time.time() - start)}s restored: {restore_cmd}", flush=True)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--api", default="http://localhost:8081")
@@ -158,6 +171,10 @@ def main():
     p.add_argument("--live-trips", type=int, default=0)
     p.add_argument("--routes")
     p.add_argument("--out", required=True)
+    p.add_argument("--fail-at", type=int)
+    p.add_argument("--fail-cmd")
+    p.add_argument("--restore-at", type=int)
+    p.add_argument("--restore-cmd")
     a = p.parse_args()
     trips = []
     if a.live_trips:
@@ -187,6 +204,8 @@ def main():
     for t in trips:
         threads.append(threading.Thread(target=drive, args=(a.api, t, until), daemon=True))
         threads.append(threading.Thread(target=watch, args=(a.watch_api or a.api, t, until), daemon=True))
+    if a.fail_cmd:
+        threads.append(threading.Thread(target=inject, args=(a.fail_at, a.fail_cmd, a.restore_at, a.restore_cmd), daemon=True))
     for t in threads:
         t.start()
     time.sleep(a.seconds + 5)

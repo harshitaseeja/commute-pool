@@ -162,6 +162,66 @@ class GraphHopperWalkingTest {
         assertThat(walking.walk(ORIGIN, alongThePath(100)).orElseThrow().meters()).isCloseTo(100, within(0.5));
     }
 
+    @Test
+    void afterTheCoolOffOnlyOneRequestProbesAStillDeadGraphHopper() throws Exception {
+        GraphHopperWalking walking = start(o -> new Reply(200, eastwardTree(o), 2_000)); // stalls past the timeout
+        walking.walk(ORIGIN, alongThePath(100)); // trips the breaker
+        clock.now = clock.now.plus(GraphHopperWalking.COOL_OFF).plusSeconds(1);
+
+        java.util.List<Thread> searches = new java.util.ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            GeoPoint origin = Distance.moved(ELSEWHERE, 0, 100.0 * i);
+            searches.add(Thread.ofVirtual().start(() -> walking.walk(origin, alongThePath(100))));
+        }
+        for (Thread t : searches) {
+            t.join();
+        }
+
+        assertThat(calls).as("the first failure, then a single probe").hasValue(2);
+    }
+
+    @Test
+    void onceAProbeSucceedsEveryoneUsesGraphHopperAgain() throws Exception {
+        AtomicInteger round = new AtomicInteger();
+        GraphHopperWalking walking = start(o -> round.get() == 0 ? new Reply(500, "", 0) : Reply.ok(eastwardTree(o)));
+        walking.walk(ORIGIN, alongThePath(100)); // trips the breaker
+        round.set(1);
+        clock.now = clock.now.plus(GraphHopperWalking.COOL_OFF).plusSeconds(1);
+        walking.walk(ORIGIN, alongThePath(100)); // the probe: succeeds
+
+        java.util.List<Thread> searches = new java.util.ArrayList<>();
+        for (int i = 1; i <= 4; i++) {
+            GeoPoint origin = Distance.moved(ELSEWHERE, 0, 100.0 * i);
+            searches.add(Thread.ofVirtual().start(() -> walking.walk(origin, Distance.moved(origin, Math.PI / 2, 100))));
+        }
+        for (Thread t : searches) {
+            t.join();
+        }
+
+        assertThat(calls).as("the failure, the probe, then all four").hasValue(6);
+    }
+
+    @Test
+    void aRefusedOriginAsAProbeStillShowsGraphHopperIsUp() throws Exception {
+        AtomicInteger round = new AtomicInteger();
+        GraphHopperWalking walking = start(o -> round.get() == 0 ? new Reply(500, "", 0)
+                : o.equals(ORIGIN) ? new Reply(400, "{}", 0) : Reply.ok(eastwardTree(o)));
+        walking.walk(ORIGIN, alongThePath(100)); // 500: trips the breaker
+        round.set(1);
+        clock.now = clock.now.plus(GraphHopperWalking.COOL_OFF).plusSeconds(1);
+        walking.walk(ORIGIN, alongThePath(100)); // probe gets a 400: alive
+
+        Thread a = Thread.ofVirtual().start(() -> walking.walk(ELSEWHERE, Distance.moved(ELSEWHERE, Math.PI / 2, 100)));
+        Thread b = Thread.ofVirtual().start(() -> {
+            GeoPoint other = Distance.moved(ELSEWHERE, 0, 300);
+            walking.walk(other, Distance.moved(other, Math.PI / 2, 100));
+        });
+        a.join();
+        b.join();
+
+        assertThat(calls).as("both fetched: no longer half-open").hasValue(4);
+    }
+
     private static final class MutableClock extends Clock {
         volatile Instant now;
 
