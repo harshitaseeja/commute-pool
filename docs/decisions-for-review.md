@@ -66,3 +66,31 @@ Legend: **[A]** assumption about the world or the product, **[D]** design decisi
   only the write rate. Met on one server and on two (experiment 004).
 - **[D] Migration V4 locks `trip` for ~66 s** (a generated column rewrites the table). That's
   accepted for a demo database; production would backfill in batches.
+
+## M3 · Honest ETAs and walks
+
+- **[D] Traffic factor:** ten weekday time bands from 1.25 (night) to 2.25 (17:00–20:00),
+  computed as TomTom 2025 metro congestion × **k = 1.2**. k corrects for GraphHopper's free flow
+  being faster than real empty roads (51.5 vs ~30 km/h). k is my judgement within a 1.0–1.5
+  range (ADR-0013).
+- **[A] The same bands every day of the week:** there's no weekend data, and the demo is
+  weekdays.
+- **[S] The manual Google Maps check is not done.** It needs a person at Google Maps: 10 routes
+  × 6 "depart at" times. The protocol is in `docs/case-studies/bengaluru-traffic-and-roads.md`.
+  Change any band that is off by more than 15%.
+- **[D] Real walks come from GraphHopper's shortest-path tree** (`/spt`): one tree per search
+  origin, cached, measured to the nearest tree edge within 75 m. If GraphHopper fails, walks fall
+  back to straight line × 1.3, with a 10 s circuit breaker (ADR-0012).
+- **[D] Real walking is opt-in** (`WALKING_MODE=graphhopper`): on for the demo VM, off by
+  default. It costs about 40% of search capacity on this laptop (≈60/s instead of ≈100/s at
+  ≥ 93% answered). That's still 1.6× the Tier B peak estimate (37/s), but below the 100/s headroom
+  target (experiment 005 §5). The bottleneck is Postgres's 3 cores, not the walking code.
+- **[D] Stop rules from road tags:** no stop on bridges, in tunnels, on motorways, or within 50 m
+  of either end of one. The driver's app sends a flag per vertex with the route (optional,
+  default "may stop"). That closes 7.4% of Tier B route length.
+- **[D] New search index `(expected_departure, corridor)` with `btree_gist`** (V6). The M1 index
+  on corridors alone got slower with every stored day: 114 ms → 5–20 ms with three days of trips
+  (experiment 005 §4). **This also changes M1's ADR-0007 index choice.**
+- **[D] Faster haversine** (a series for `asin` at city distances, exact to double precision).
+  No measurable gain under load; kept because it's exact and cheap. Easy to revert if you prefer
+  plain `Math.asin`.

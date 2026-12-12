@@ -9,9 +9,9 @@ import io.github.harshitaseeja.commutepool.application.SearchRides;
 import io.github.harshitaseeja.commutepool.application.Transactions;
 import io.github.harshitaseeja.commutepool.application.Trips;
 import io.github.harshitaseeja.commutepool.geo.ServiceArea;
-import io.github.harshitaseeja.commutepool.matching.StraightLineWalking;
 import io.github.harshitaseeja.commutepool.matching.TrafficModel;
 import io.github.harshitaseeja.commutepool.matching.TripMatcher;
+import io.github.harshitaseeja.commutepool.matching.WalkingDistance;
 import io.github.harshitaseeja.commutepool.trip.StopPolicy;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -54,16 +54,10 @@ public class UseCaseConfig {
         return new SpringTransactions(template);
     }
 
-    /** Empty roads until the traffic factor is measured (framing §8.2, open problem 3). */
+    /** Matching with whichever walking adapter {@link WalkingConfig} chose. */
     @Bean
-    TrafficModel trafficModel() {
-        return TrafficModel.EMPTY_ROADS;
-    }
-
-    /** v1 matching: straight-line walking with a detour factor until foot routing exists. */
-    @Bean
-    TripMatcher tripMatcher(@Value("${commute-pool.walking-detour-factor}") double detourFactor, TrafficModel traffic) {
-        return TripMatcher.v1(StraightLineWalking.withDetour(detourFactor), traffic);
+    TripMatcher tripMatcher(WalkingDistance walking, TrafficModel traffic) {
+        return TripMatcher.v1(walking, traffic);
     }
 
     /** One city for now: the road data and the search index's projection cover only Bengaluru (ADR-0007). */

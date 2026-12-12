@@ -238,8 +238,9 @@ public final class LiveLoad {
         return new double[]{last.lat(), last.lon()};
     }
 
-    private static List<Map<String, Double>> vertices(RouteRecord route) {
-        return route.route().stream().map(v -> Map.of("lat", v.lat(), "lon", v.lon(), "seconds", v.seconds())).toList();
+    private static List<Map<String, Object>> vertices(RouteRecord route) {
+        return route.route().stream().map(v -> Map.<String, Object>of("lat", v.lat(), "lon", v.lon(), "seconds", v.seconds(),
+                "stopAllowed", v.stopAllowed())).toList();
     }
 
     private Map<String, Object> summary(Plan plan, int trips) {

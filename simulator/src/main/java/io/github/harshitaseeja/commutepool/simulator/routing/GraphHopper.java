@@ -30,7 +30,7 @@ public final class GraphHopper {
     record Response(List<Path> paths) {
     }
 
-    record Path(Points points, Map<String, List<List<Number>>> details) {
+    record Path(Points points, Map<String, List<List<Object>>> details) {
     }
 
     record Points(List<List<Double>> coordinates) {
@@ -57,21 +57,29 @@ public final class GraphHopper {
         try {
             Response response = client.get()
                     .uri("/route?profile=car&points_encoded=false&instructions=false&details=time"
-                            + "&point={from}&point={to}", latLon(from), latLon(to))
+                            + "&details=road_environment&details=road_class&point={from}&point={to}",
+                            latLon(from), latLon(to))
                     .retrieve()
                     .body(Response.class);
             Path path = response.paths().getFirst();
-            List<List<Number>> spans = path.details().get("time");
+            List<List<Number>> spans = numbers(path.details().get("time"));
             if (spans.isEmpty()) {
                 return Optional.empty(); // both points snapped to the same spot: a trip of zero length
             }
-            return Optional.of(RouteTimes.timed(path.points().coordinates(), spans));
+            List<TimedPoint> timed = RouteTimes.timed(path.points().coordinates(), spans);
+            return Optional.of(StopRules.apply(timed, path.details().getOrDefault("road_environment", List.of()),
+                    path.details().getOrDefault("road_class", List.of())));
         } catch (HttpClientErrorException e) {
             if (isUnroutable(e)) {
                 return Optional.empty();
             }
             throw e;
         }
+    }
+
+    /** GraphHopper's detail spans as numbers (Jackson read them as untyped values). */
+    private static List<List<Number>> numbers(List<List<Object>> spans) {
+        return spans.stream().map(span -> span.stream().map(v -> (Number) v).toList()).toList();
     }
 
     private static boolean isUnroutable(HttpClientErrorException e) {

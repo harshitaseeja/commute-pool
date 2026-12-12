@@ -26,8 +26,15 @@ import java.util.UUID;
 @RestController
 class TripController {
 
-    /** One vertex of the route the driver chose, with free-flow seconds from the start. */
-    record RouteVertex(double lat, double lon, double seconds) {
+    /**
+     * One vertex of the route the driver chose, with free-flow seconds from the start, and
+     * whether a car may stop on the road from it to the next vertex (from the routing engine's
+     * road tags; true if left out: ADR-0012).
+     */
+    record RouteVertex(double lat, double lon, double seconds, Boolean stopAllowed) {
+        Vertex toVertex() {
+            return new Vertex(new GeoPoint(lat, lon), seconds, stopAllowed == null || stopAllowed);
+        }
     }
 
     record PublishTripRequest(UUID driverId, Instant departure, int seats, List<RouteVertex> route) {
@@ -63,9 +70,7 @@ class TripController {
 
     @PutMapping("/trips/{tripId}")
     ResponseEntity<TripResponse> publish(@PathVariable UUID tripId, @RequestBody PublishTripRequest request) {
-        List<Vertex> route = request.route().stream()
-                .map(v -> new Vertex(new GeoPoint(v.lat(), v.lon()), v.seconds()))
-                .toList();
+        List<Vertex> route = request.route().stream().map(RouteVertex::toVertex).toList();
         PublishTrip.Result result = publishTrip.publish(
                 new PublishTrip.Command(new TripId(tripId), new DriverId(request.driverId()), route, request.departure(),
                         request.seats()));

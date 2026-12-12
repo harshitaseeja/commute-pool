@@ -44,4 +44,13 @@ class DistanceTest {
         assertThat(north.lat()).isGreaterThan(from.lat());
         assertThat(east.lon()).isGreaterThan(from.lon());
     }
+
+    @Test
+    void theFastAsinMatchesTheLibraryOneToDoublePrecision() {
+        java.util.SplittableRandom random = new java.util.SplittableRandom(3);
+        for (int i = 0; i < 100_000; i++) {
+            double x = 1e-9 + random.nextDouble() * 0.012; // both sides of the series' limit
+            assertThat(Distance.asin(x)).isCloseTo(Math.asin(x), within(Math.ulp(Math.asin(x)) * 4));
+        }
+    }
 }

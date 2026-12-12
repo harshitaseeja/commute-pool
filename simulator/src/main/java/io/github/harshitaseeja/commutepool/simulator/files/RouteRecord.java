@@ -18,9 +18,20 @@ import java.util.UUID;
 public record RouteRecord(UUID id, String home, String hub, Direction direction, LocalTime departure, int seats,
                           List<Vertex> route, UUID driverId) {
 
-    /** A vertex, written as a compact {@code [lat, lon, seconds]} array. */
+    /**
+     * A vertex, written as a compact {@code [lat, lon, seconds, stop]} array. {@code stop}: may a
+     * car stop on the road from here to the next vertex; files written before M3 leave it out,
+     * which means yes.
+     */
     @JsonFormat(shape = JsonFormat.Shape.ARRAY)
-    public record Vertex(double lat, double lon, double seconds) {
+    public record Vertex(double lat, double lon, double seconds, Boolean stop) {
+        public Vertex(double lat, double lon, double seconds) {
+            this(lat, lon, seconds, null);
+        }
+
+        public boolean stopAllowed() {
+            return stop == null || stop;
+        }
     }
 
     /** Routes files written before M2 have no driver: each such trip gets a driver of its own. */
@@ -33,7 +44,7 @@ public record RouteRecord(UUID id, String home, String hub, Direction direction,
 
     public static RouteRecord of(PlannedTrip trip, List<TimedPoint> points) {
         List<Vertex> route = points.stream()
-                .map(p -> new Vertex(round(p.lat(), 6), round(p.lon(), 6), round(p.seconds(), 1)))
+                .map(p -> new Vertex(round(p.lat(), 6), round(p.lon(), 6), round(p.seconds(), 1), p.stopAllowed()))
                 .toList();
         return new RouteRecord(trip.id(), trip.home(), trip.hub(), trip.direction(), trip.departure(), trip.seats(), route,
                 trip.driverId());

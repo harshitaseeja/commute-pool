@@ -58,5 +58,34 @@ commute-pool:
     # Started trips kept in memory per server; a Tier B peak has a few thousand at once.
     registry-capacity: ${LIVE_REGISTRY_CAPACITY:20000}
     reminder-every: ${LIVE_REMINDER_EVERY:1m}
-  # How much longer than the straight line a walk is, until a foot-routing adapter exists (framing §11).
-  walking-detour-factor: 1.3
+  traffic:
+    # bands: the weekday bands below (ADR-0013). empty-roads: factor 1 everywhere.
+    model: ${TRAFFIC_MODEL:bands}
+    zone: Asia/Kolkata
+    default-factor: 1.25
+    # Departure time -> factor on GraphHopper's free-flow time. TomTom 2025 metro congestion per
+    # hour (1 + c), times 1.2 because GraphHopper's free flow is faster than real empty roads
+    # (docs/case-studies/bengaluru-traffic-and-roads.md). Weekday numbers, used every day.
+    bands:
+      - { from: "00:00", to: "06:00", factor: 1.25 }
+      - { from: "06:00", to: "07:00", factor: 1.50 }
+      - { from: "07:00", to: "08:00", factor: 1.75 }
+      - { from: "08:00", to: "10:00", factor: 2.05 }
+      - { from: "10:00", to: "16:00", factor: 2.00 }
+      - { from: "16:00", to: "17:00", factor: 2.15 }
+      - { from: "17:00", to: "20:00", factor: 2.25 }
+      - { from: "20:00", to: "21:00", factor: 2.00 }
+      - { from: "21:00", to: "23:00", factor: 1.70 }
+      - { from: "23:00", to: "00:00", factor: 1.45 }
+  walking:
+    # graphhopper: walks on the footpath network from a local GraphHopper (ADR-0012).
+    # straight-line: straight line x detour-factor, for hosts with no routing server.
+    mode: ${WALKING_MODE:straight-line}
+    graphhopper-url: ${GRAPHHOPPER_URL:http://localhost:8989}
+    # A tree takes 20-70 ms; past this, walks fall back to the straight line for a while.
+    timeout: ${WALKING_TIMEOUT:1s}
+    # Shortest-path trees kept, one per search origin (a rider tweaking a search reuses theirs),
+    # oldest out first: ~1-6k edges at ~60-80 bytes each, so 500 trees are at most ~250 MB.
+    cached-trees: ${WALKING_CACHED_TREES:500}
+    # How much longer than the straight line a walk is, when measured without GraphHopper.
+    detour-factor: 1.3

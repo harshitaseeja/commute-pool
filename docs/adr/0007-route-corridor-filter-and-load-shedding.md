@@ -164,3 +164,13 @@ gets 503 at once, the two still finish, and without the annotation the test fail
 - PostGIS FAQ: [geometry or geography](https://postgis.net/documentation/faq/geometry-or-geography/), [big objects performance](https://postgis.net/documentation/faq/big-objects-performance/); [ST_Subdivide](https://www.postgis.net/docs/ST_Subdivide.html); [geometry vs geography benchmark (Coord, 2018)](https://medium.com/coord/postgis-performance-showdown-geometry-vs-geography-ec99967da4f0)
 - Spring Framework: [Resilience features (`@ConcurrencyLimit`)](https://docs.spring.io/spring-framework/reference/core/resilience.html); [Core Spring resilience features (blog, 2025-09-09)](https://spring.io/blog/2025/09/09/core-spring-resilience-features/)
 - [Netflix concurrency-limits](https://github.com/Netflix/concurrency-limits)
+
+## Update (M3, 2026-12-13): the index must know about time
+
+The GiST index here was on `corridor` alone, and the departure range was a filter after it. With
+three days of trips stored, the index returned every nearby trip of every day: 13,906 rows read
+for 404 kept, 114 ms. The search answered 49% of riders at 100/s instead of 96%
+(experiment 005 §4). M1's test database held one busy day, which hid it.
+
+Migration V6 replaces it with one GiST index on `(expected_departure, corridor)` (`btree_gist`):
+5–20 ms for the same query, and 94.5% answered at 100/s again. The rest of this ADR stands.

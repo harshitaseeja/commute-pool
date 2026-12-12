@@ -37,7 +37,18 @@ class JsonLinesTest {
         Path file = dir.resolve("routes.jsonl");
         files.write(file, List.of(record(1)));
 
-        assertThat(Files.readString(file)).contains("\"route\":[[12.95,77.6,0.0],[12.96,77.61,90.5]]")
+        assertThat(Files.readString(file)).contains("\"route\":[[12.95,77.6,0.0,null],[12.96,77.61,90.5,null]]")
                 .contains("\"departure\":\"08:01:00\"");
+    }
+
+    @Test
+    void routesWrittenBeforeStopFlagsStillReadAsStoppable(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("old.jsonl");
+        files.write(file, List.of(record(1)));
+        Files.writeString(file, Files.readString(file).replace(",null]", "]"));
+
+        try (var lines = files.stream(file, RouteRecord.class)) {
+            assertThat(lines.toList().getFirst().route()).allMatch(RouteRecord.Vertex::stopAllowed);
+        }
     }
 }

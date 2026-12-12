@@ -16,6 +16,12 @@ public final class Distance {
         // Utility class: only static methods, never instantiated.
     }
 
+    /**
+     * Below this, {@link #asin} uses its series: points up to ~127 km apart, i.e. every distance
+     * inside a city.
+     */
+    static final double SERIES_LIMIT = 0.01;
+
     /** Great-circle distance between two points, in metres (haversine formula). */
     public static double meters(GeoPoint a, GeoPoint b) {
         double lat1 = Math.toRadians(a.lat());
@@ -25,7 +31,21 @@ public final class Distance {
         double sinLat = Math.sin(dLat / 2);
         double sinLon = Math.sin(dLon / 2);
         double h = sinLat * sinLat + Math.cos(lat1) * Math.cos(lat2) * sinLon * sinLon;
-        return 2 * EARTH_RADIUS_METERS * Math.asin(Math.min(1, Math.sqrt(h)));
+        return 2 * EARTH_RADIUS_METERS * asin(Math.min(1, Math.sqrt(h)));
+    }
+
+    /**
+     * {@code asin(x)}, fast for the small x of city distances. Java's {@code Math.asin} has no
+     * hardware shortcut and was the search's single biggest CPU cost (experiment 005 §5). For
+     * x < 0.01 the series x + x³/6 + 3x⁵/40 + 5x⁷/112 is exact to double precision: the next
+     * term, 35x⁹/1152, is below 1e-17 of x.
+     */
+    static double asin(double x) {
+        if (x >= SERIES_LIMIT) {
+            return Math.asin(x);
+        }
+        double x2 = x * x;
+        return x * (1 + x2 * (1.0 / 6 + x2 * (3.0 / 40 + x2 * (5.0 / 112))));
     }
 
     /**

@@ -19,7 +19,7 @@ public final class TripPublisher {
     record Body(UUID driverId, Instant departure, int seats, List<ApiVertex> route) {
     }
 
-    record ApiVertex(double lat, double lon, double seconds) {
+    record ApiVertex(double lat, double lon, double seconds, boolean stopAllowed) {
     }
 
     private final RestClient api;
@@ -42,7 +42,7 @@ public final class TripPublisher {
     }
 
     private static List<ApiVertex> apiRoute(RouteRecord trip) {
-        return trip.route().stream().map(v -> new ApiVertex(v.lat(), v.lon(), v.seconds())).toList();
+        return trip.route().stream().map(v -> new ApiVertex(v.lat(), v.lon(), v.seconds(), v.stopAllowed())).toList();
     }
 
     /**

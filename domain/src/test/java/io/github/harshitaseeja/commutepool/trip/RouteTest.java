@@ -238,4 +238,31 @@ class RouteTest {
         assertThatThrownBy(() -> route.points().add(route.point(0))).isInstanceOf(UnsupportedOperationException.class);
         assertThatThrownBy(() -> route.geometry().set(0, route.position(1))).isInstanceOf(UnsupportedOperationException.class);
     }
+
+    @Test
+    void noStopsOnASegmentTheRoadTagsForbid() {
+        GeoPoint a = new GeoPoint(12.95, 77.600);
+        GeoPoint b = new GeoPoint(12.95, 77.601); // ~108 m on
+        GeoPoint c = new GeoPoint(12.95, 77.602); // the flyover is b -> c
+        GeoPoint d = new GeoPoint(12.95, 77.603);
+        Route route = Route.densify(java.util.List.of(new Vertex(a, 0), new Vertex(b, 10, false), new Vertex(c, 20),
+                new Vertex(d, 30)), 50, StopPolicy.ANYWHERE);
+
+        java.util.List<Boolean> stoppable = route.points().stream().map(RoutePoint::stoppable).toList();
+
+        // ~108 m segments in 3 pieces each: a, 2 inside a->b | b (start of the flyover) | 2 inside b->c,
+        // c (where it lands: still the flyover's end) | 2 inside c->d, d
+        assertThat(stoppable).containsExactly(true, true, true, false, false, false, false, true, true, true);
+    }
+
+    @Test
+    void aRepeatedVertexStartingAFlyoverStillForbidsTheStopThere() {
+        GeoPoint a = new GeoPoint(12.95, 77.600);
+        GeoPoint b = new GeoPoint(12.95, 77.601);
+        Route route = Route.densify(java.util.List.of(new Vertex(a, 0), new Vertex(b, 10), new Vertex(b, 10, false),
+                new Vertex(new GeoPoint(12.95, 77.602), 20)), 50, StopPolicy.ANYWHERE);
+
+        RoutePoint atB = route.points().stream().filter(p -> p.point().equals(b)).findFirst().orElseThrow();
+        assertThat(atB.stoppable()).isFalse();
+    }
 }

@@ -312,3 +312,41 @@ everyone at once tests the startup burst, not the steady state.
 `expected_departure` is a stored generated column, so adding it rewrote all 97k trips while
 holding the table's lock for 66 s. On a live system that is an outage. The usual way: add a
 plain nullable column, backfill in batches, then `CREATE INDEX CONCURRENTLY`.
+
+## An index that ignores time gets slower every day you keep
+M1's GiST index held route corridors, and the departure filter came after it. With one day
+stored that looked fine; with three, the index returned 14k nearby trips of every day for 404
+useful ones, and the search answered half as many riders. One GiST index on (departure, corridor)
+(`btree_gist`) fixed it: 5–20 ms. A test that holds one day of data can't show a problem that
+grows with the days.
+
+## Profile before you optimise, and again after
+Real walking made search 3–4× slower under load. The CPU profile pointed at the walking tree's
+own index (haversine over boxed hash-grid cells), and rewriting it helped a lot. The next two
+guesses (a global lock, `Math.asin`) changed nothing measurable. What was left was Postgres
+running at its 3 cores, where a little more work tips the queue over. Each guess cost a load
+test, and only the profile said which ones were worth making.
+
+## One at a time is not under load
+One search at a time, real walking was 15% slower. At 80 searches/s it answered a quarter fewer
+riders, because a system near its knee turns small extra work into long queues. Measure at the
+rate you care about, and back to back against a baseline: run-to-run spread on a shared laptop
+was ±10 points.
+
+## A routing engine's nodes are junctions, not the road
+The walking tree first measured walks to the nearest node. But nodes are junctions, and 5% of
+pickups sat mid-block, more than 75 m from any, so they looked unreachable on foot. Keeping each
+node's parent turns nodes into edges, and the walk can end at the point on the road nearest the
+pickup.
+
+## Use the data the client already has
+Whether a car may stop depends on which road it's on: the flyover, or the road beneath it, a
+metre away in 2D. Only the route knows. The routing engine that drew the route already returns
+road tags along it, so the driver's app sends a flag with each vertex. The server never has to
+guess from geometry.
+
+## A longer timeout hides a bug; find out why first
+A concurrency test began failing in the full suite. The first fix tripled its timeout, and it
+still failed. The real cause: the JDK's HTTP client defaults to HTTP/2, and over plain HTTP it
+can hold a second request until the first connection's upgrade settles. The first request was
+deliberately stuck, so the second never started. HTTP/1.1, one connection per request, fixed it.

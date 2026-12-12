@@ -3,6 +3,7 @@ package io.github.harshitaseeja.commutepool.matching;
 import io.github.harshitaseeja.commutepool.geo.Distance;
 import io.github.harshitaseeja.commutepool.trip.RoutePoint;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -35,9 +36,17 @@ public record PickupSearch(RideQuery query, List<PickupCandidate> nearestFirst, 
     public Optional<Pickup> tryPickupAt(RoutePoint point) {
         double straight = Distance.meters(query.start(), point.point());
         return walking.walk(query.start(), point.point())
-                .map(walk -> walk.meters() >= straight ? walk : new Walk(straight, walk.duration()))
+                .map(walk -> walk.meters() >= straight ? walk : atLeast(straight, walk))
                 .filter(walk -> walk.meters() <= query.settings().pickupRadiusMeters())
                 .map(walk -> new Pickup(point, walk, schedule.etaAt(point)))
                 .filter(pickup -> query.acceptsPickupAt(pickup.eta(), pickup.walk().duration(), now));
+    }
+
+    /** The walk stretched to {@code meters}, its time stretched with it (same walking speed). */
+    private static Walk atLeast(double meters, Walk walk) {
+        long millis = walk.meters() > 0
+                ? Math.round(walk.duration().toMillis() * (meters / walk.meters()))
+                : Math.round(meters / StraightLineWalking.DEFAULT_SPEED * 1000);
+        return new Walk(meters, Duration.ofMillis(millis));
     }
 }

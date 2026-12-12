@@ -40,7 +40,12 @@ class SearchLoadSheddingTest {
     @MockitoBean
     SearchRides searchRides;
 
-    private final HttpClient http = HttpClient.newHttpClient();
+    /**
+     * HTTP/1.1, so each request gets its own connection. The default (HTTP/2 with an h2c upgrade)
+     * may hold the second request until it knows how the first connection upgrades, and the first
+     * is deliberately stuck in the stubbed search: the two never both start.
+     */
+    private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
 
     @Test
     void theSearchBeyondTheLimitIsRefusedAtOnce() throws Exception {
@@ -54,7 +59,7 @@ class SearchLoadSheddingTest {
 
         CompletableFuture<HttpResponse<String>> first = search();
         CompletableFuture<HttpResponse<String>> second = search();
-        assertThat(running.await(10, TimeUnit.SECONDS)).isTrue();
+        assertThat(running.await(10, TimeUnit.SECONDS)).as("both searches started").isTrue();
 
         HttpResponse<String> third = search().get(5, TimeUnit.SECONDS);
         release.countDown();

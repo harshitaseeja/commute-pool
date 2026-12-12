@@ -61,7 +61,7 @@ public final class Route {
         Objects.requireNonNull(stops, "stops");
         validate(vertices, maxSpacingMeters);
         Builder builder = new Builder(stops);
-        builder.add(vertices.getFirst().point(), 0, vertices.getFirst().freeFlowSeconds());
+        builder.add(vertices.getFirst().point(), 0, vertices.getFirst().freeFlowSeconds(), vertices.getFirst().stopAllowed());
         for (int i = 1; i < vertices.size(); i++) {
             builder.addSegment(vertices.get(i - 1), vertices.get(i), maxSpacingMeters);
         }
@@ -232,7 +232,12 @@ public final class Route {
         void addSegment(Vertex from, Vertex to, double maxSpacingMeters) {
             double length = Distance.meters(from.point(), to.point());
             if (length == 0) {
-                return; // a repeated vertex adds no road, so it adds no point
+                // A repeated vertex adds no road, so no point; but if the road starting there
+                // forbids stops (a flyover begins), the point already there may not be a stop.
+                if (!to.stopAllowed()) {
+                    forbidStopAtLastPoint();
+                }
+                return;
             }
             int pieces = (int) Math.ceil(length / maxSpacingMeters);
             if (points.size() + pieces > MAX_POINTS) {
@@ -242,13 +247,21 @@ public final class Route {
             double t1 = to.freeFlowSeconds();
             for (int k = 1; k <= pieces; k++) {
                 double f = (double) k / pieces;
-                add(from.point().towards(to.point(), f), offset + length * f, t0 + (t1 - t0) * f);
+                // Inside a segment, the segment's own flag; at its end vertex, both roads that
+                // meet there must allow a stop (the end of a flyover is still on the flyover).
+                boolean roadAllows = from.stopAllowed() && (k < pieces || to.stopAllowed());
+                add(from.point().towards(to.point(), f), offset + length * f, t0 + (t1 - t0) * f, roadAllows);
             }
             offset += length;
         }
 
-        void add(GeoPoint point, double offsetMeters, double seconds) {
-            points.add(new RoutePoint(points.size(), point, offsetMeters, seconds, stops.canStopAt(point)));
+        void forbidStopAtLastPoint() {
+            RoutePoint last = points.removeLast();
+            points.add(new RoutePoint(last.index(), last.point(), last.offsetMeters(), last.freeFlowSeconds(), false));
+        }
+
+        void add(GeoPoint point, double offsetMeters, double seconds, boolean roadAllows) {
+            points.add(new RoutePoint(points.size(), point, offsetMeters, seconds, roadAllows && stops.canStopAt(point)));
         }
     }
 }
