@@ -111,6 +111,64 @@ class TripTest {
     }
 
     @Test
+    void aRiderHasOneActiveBookingPerTrip() {
+        Trip trip = trip(4);
+        RiderId rider = TestIds.riderId();
+        trip.book(TestIds.bookingId(), rider, new SeatInterval(0, 5), 1, NOW);
+
+        assertThatThrownBy(() -> trip.book(TestIds.bookingId(), rider, new SeatInterval(6, 9), 1, NOW))
+                .as("even on a stretch that doesn't overlap").isInstanceOf(RiderAlreadyBookedException.class);
+        assertThat(trip.bookings()).hasSize(1);
+    }
+
+    @Test
+    void theRiderCanStillRetryTheirOwnBooking() {
+        Trip trip = trip(4);
+        RiderId rider = TestIds.riderId();
+        BookingId id = TestIds.bookingId();
+        Booking first = trip.book(id, rider, new SeatInterval(0, 5), 2, NOW);
+
+        assertThat(trip.book(id, rider, new SeatInterval(0, 5), 2, NOW)).isSameAs(first);
+    }
+
+    @Test
+    void aNoShowDoesNotStopTheRiderBookingAgain() {
+        Trip trip = trip(2);
+        RiderId rider = TestIds.riderId();
+        Booking missed = trip.book(TestIds.bookingId(), rider, new SeatInterval(0, 5), 1, NOW);
+        trip.markNoShow(missed.id(), DURING_TRIP);
+
+        trip.book(TestIds.bookingId(), rider, new SeatInterval(6, 9), 1, DURING_TRIP);
+
+        assertThat(trip.bookings()).hasSize(2);
+    }
+
+    @Test
+    void otherRidersAndOtherTripsAreUnaffected() {
+        RiderId rider = TestIds.riderId();
+        Trip one = trip(2);
+        Trip other = trip(2);
+        one.book(TestIds.bookingId(), rider, new SeatInterval(0, 5), 1, NOW);
+
+        other.book(TestIds.bookingId(), rider, new SeatInterval(0, 5), 1, NOW);
+        one.book(TestIds.bookingId(), TestIds.riderId(), new SeatInterval(0, 5), 1, NOW);
+
+        assertThat(one.bookings()).hasSize(2);
+        assertThat(other.bookings()).hasSize(1);
+    }
+
+    @Test
+    void restoreRefusesARiderWithTwoActiveBookings() {
+        RiderId rider = TestIds.riderId();
+        List<Booking> twice = List.of(
+                Booking.restore(TestIds.bookingId(), rider, new SeatInterval(0, 3), 1, BookingStatus.CONFIRMED),
+                Booking.restore(TestIds.bookingId(), rider, new SeatInterval(5, 8), 1, BookingStatus.CONFIRMED));
+
+        assertThatThrownBy(() -> Trip.restore(TestIds.tripId(), ROUTE, TestTrips.DEPARTURE, 3, twice, NOW))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
     void noShowFreesTheSeat() {
         Trip trip = trip(1);
         Booking missed = trip.book(TestIds.bookingId(), TestIds.riderId(), new SeatInterval(0, 10), 1, NOW);

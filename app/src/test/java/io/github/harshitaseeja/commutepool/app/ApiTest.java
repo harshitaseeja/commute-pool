@@ -117,6 +117,17 @@ class ApiTest {
     }
 
     @Test
+    void aRiderCanBookATripOnlyOnce() {
+        UUID tripId = UUID.randomUUID();
+        UUID rider = UUID.randomUUID();
+        publish(tripId, tripJson(3));
+        assertThat(book(tripId, UUID.randomUUID(), rider, 40, 190)).hasStatus(HttpStatus.CREATED);
+
+        assertThat(book(tripId, UUID.randomUUID(), rider, 40, 190)).hasStatus(HttpStatus.CONFLICT)
+                .bodyJson().extractingPath("$.title").isEqualTo("Already booked");
+    }
+
+    @Test
     void aBookingIdCanOnlyBeUsedOnce() {
         UUID first = UUID.randomUUID();
         UUID second = UUID.randomUUID();

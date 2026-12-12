@@ -1,0 +1,25 @@
+# Local Postgres for commute-pool: docker compose up -d
+# Ports avoid the usual 5432, which other projects use, and listen on localhost only.
+# Postgres is pinned to CPUs 0-2 of the Docker VM and k6 (loadtest/) to 6-9, so they don't share.
+# The API runs on the host JVM, which shares every core with the VM: no isolation there.
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: commutepool
+      POSTGRES_PASSWORD: commutepool
+      POSTGRES_DB: commutepool
+    ports:
+      - "127.0.0.1:5442:5432"
+    cpuset: "0-2"
+    command: ["postgres", "-c", "max_connections=100", "-c", "shared_buffers=512MB"]
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U commutepool"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+volumes:
+  pgdata:

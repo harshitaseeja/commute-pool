@@ -1,0 +1,29 @@
+# GraphHopper 11.1 for commute-pool: car routes for the simulator (ADR-0006) and, later, foot
+# routes for walking distance (framing §11). Paths are relative to the repo root; start it with
+# routing/run-graphhopper.sh. The first start imports the OSM extract (~1-2 min); later starts
+# load the stored graph in seconds.
+graphhopper:
+  datareader.file: data/raw/bengaluru.osm.pbf
+  graph.location: data/graphs/bengaluru
+  profiles:
+    - name: car
+      custom_model_files: [car.json]
+    - name: foot
+      custom_model_files: [foot.json]
+  # Contraction hierarchies: millisecond routes, at the cost of no alternative routes (ADR-0006).
+  profiles_ch:
+    - profile: car
+    - profile: foot
+  profiles_lm: []
+  # Values the profiles need, plus road_environment and road_class for stop rules later (§6.4).
+  graph.encoded_values: car_access, car_average_speed, foot_access, foot_average_speed, foot_priority, road_environment, road_class, max_speed, hike_rating, country, foot_road_access, mtb_rating
+  import.osm.ignored_highways: ''
+server:
+  application_connectors:
+    - type: http
+      port: 8989
+      bind_host: localhost
+  admin_connectors:
+    - type: http
+      port: 8990
+      bind_host: localhost

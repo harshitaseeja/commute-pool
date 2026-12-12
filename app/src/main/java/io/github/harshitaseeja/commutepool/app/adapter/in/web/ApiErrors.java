@@ -6,7 +6,9 @@ import io.github.harshitaseeja.commutepool.application.TripBusyException;
 import io.github.harshitaseeja.commutepool.application.TripIdInUseException;
 import io.github.harshitaseeja.commutepool.application.TripNotFoundException;
 import io.github.harshitaseeja.commutepool.trip.NoSeatsLeftException;
+import io.github.harshitaseeja.commutepool.trip.RiderAlreadyBookedException;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -32,6 +34,11 @@ class ApiErrors extends ResponseEntityExceptionHandler {
     @ExceptionHandler
     ProblemDetail noSeatsLeft(NoSeatsLeftException e) {
         return problem(HttpStatus.CONFLICT, "No seats left", e.getMessage());
+    }
+
+    @ExceptionHandler
+    ProblemDetail alreadyBooked(RiderAlreadyBookedException e) {
+        return problem(HttpStatus.CONFLICT, "Already booked", e.getMessage());
     }
 
     @ExceptionHandler
@@ -67,6 +74,12 @@ class ApiErrors extends ResponseEntityExceptionHandler {
      */
     @ExceptionHandler
     ResponseEntity<ProblemDetail> overloaded(DataAccessResourceFailureException e) {
+        return retryShortly("Busy", "The service is busy; retry.");
+    }
+
+    /** A query ran past the statement timeout: the database is overloaded (or search is too slow). */
+    @ExceptionHandler
+    ResponseEntity<ProblemDetail> tooSlow(QueryTimeoutException e) {
         return retryShortly("Busy", "The service is busy; retry.");
     }
 

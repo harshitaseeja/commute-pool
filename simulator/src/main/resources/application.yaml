@@ -1,0 +1,11 @@
+spring:
+  main:
+    web-application-type: none
+    banner-mode: off
+logging:
+  level:
+    root: warn
+simulator:
+  graphhopper-url: http://localhost:8989
+  api-url: http://localhost:8081
+  parallelism: 16

@@ -169,7 +169,8 @@ matters for cost-sharing, which is out of scope, so we keep ours one-sided.
   algorithms: `CANCELLED` (cancellations), `PENDING` with an expiry (driver approval, like project
   1's lease). The lock is never held while a lease is pending.
 - **Instant booking.** No driver approval in v1.
-- **Multi-seat bookings** allowed.
+- **Multi-seat bookings** allowed, and **one active booking per rider per trip**: more seats go in
+  that one booking, not a second one. A no-show doesn't count, so the rider can book again.
 - **Capacity can't change** after publishing.
 - **No cancellations in v1**; the model supports them.
 - **Booking always re-checks.** Search results may be stale; the booking path never trusts them.
@@ -250,6 +251,11 @@ Back-of-envelope at Tier B:
   **~1–3k writes a second**, each fanned out to 1–3 booked riders.
 - **Skew matters more than volume.** Morning trips pile through Silk Board, the ORR and Hebbal;
   those cells decide how the index behaves, like project 1's hot SKU. Load tests must reproduce that skew.
+
+**Targets at the Tier B morning peak** (our assumptions, derived in ADR-0006): the estimated peak is
+~37 searches/s and ~4 bookings/s; with headroom, we aim for 100 searches/s with p95 < 300 ms and
+p99 < 800 ms, and 20 bookings/s with p99 < 300 ms; no errors but 409 (seat taken) and 503
+(retry); zero oversell, ever.
 
 The demo runs **Tier A volume over a map of all of Bengaluru**.
 

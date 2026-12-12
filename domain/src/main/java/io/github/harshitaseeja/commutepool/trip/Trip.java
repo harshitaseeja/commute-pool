@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * A driver's published journey, and the aggregate that owns its bookings (ADR-0002).
@@ -60,6 +61,9 @@ public final class Trip {
         if (!trip.seatMap(now).withinCapacity()) {
             throw new IllegalStateException("stored bookings exceed the capacity of trip " + id.value());
         }
+        if (trip.someRiderHasTwoActiveBookings(now)) {
+            throw new IllegalStateException("a rider has two active bookings on trip " + id.value());
+        }
         return trip;
     }
 
@@ -70,15 +74,19 @@ public final class Trip {
      * retrying after a timeout sends the same id and request and gets the existing booking back,
      * not a second one. It also keeps seeded demos reproducible.
      *
-     * @throws NoSeatsLeftException     if the busiest point of the stretch has too few free seats
-     * @throws IllegalArgumentException if the stretch isn't on this route, ends where a car can't
-     *                                  stop, or the id is already used for a different request
+     * @throws NoSeatsLeftException        if the busiest point of the stretch has too few free seats
+     * @throws RiderAlreadyBookedException if the rider already holds seats on this trip
+     * @throws IllegalArgumentException    if the stretch isn't on this route, ends where a car can't
+     *                                     stop, or the id is already used for a different request
      */
     public Booking book(BookingId id, RiderId rider, SeatInterval interval, int seats, Instant now) {
         Booking booking = Booking.confirmed(id, rider, interval, seats);
         Optional<Booking> existing = findById(id);
         if (existing.isPresent()) {
             return sameRequestOrThrow(existing.get(), booking);
+        }
+        if (hasActiveBooking(rider, now)) {
+            throw new RiderAlreadyBookedException(this.id, rider);
         }
         requireOnRoute(interval);
         if (!seatMap(now).fits(interval, seats)) {
@@ -118,6 +126,16 @@ public final class Trip {
         if (!route.canServe(interval)) {
             throw new IllegalArgumentException("stretch is not on this route or ends where a car can't stop: " + interval);
         }
+    }
+
+    /** True if {@code rider} holds seats on this trip at {@code now}; a no-show doesn't count. */
+    private boolean hasActiveBooking(RiderId rider, Instant now) {
+        return bookings.stream().anyMatch(b -> b.riderId().equals(rider) && b.occupiesSeatAt(now));
+    }
+
+    private boolean someRiderHasTwoActiveBookings(Instant now) {
+        List<RiderId> active = bookings.stream().filter(b -> b.occupiesSeatAt(now)).map(Booking::riderId).toList();
+        return active.size() != Set.copyOf(active).size();
     }
 
     private Optional<Booking> findById(BookingId bookingId) {

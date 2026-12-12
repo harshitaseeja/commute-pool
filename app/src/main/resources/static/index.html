@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<!--
+  commute-pool M0 map page: a plain client of the public API (framing §5, §14). Click the map to
+  set where you start and where you're going, search, look at each offer's pickup and drop, book.
+  Map data © OpenStreetMap contributors; standard OSM tiles are fine for light local use only, so
+  M4 switches to OpenFreeMap or self-hosted PMTiles (framing §11).
+-->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>commute-pool · find a ride</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+          integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+            integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; font: 14px/1.4 system-ui, sans-serif; display: grid; grid-template-columns: 360px 1fr; height: 100vh; }
+        aside { padding: 16px; overflow-y: auto; border-right: 1px solid #ddd; }
+        #map { height: 100vh; }
+        h1 { font-size: 18px; margin: 0 0 4px; }
+        .hint { color: #666; margin: 0 0 12px; }
+        label { display: block; margin: 8px 0 2px; font-weight: 600; }
+        input { width: 100%; padding: 6px; }
+        .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        button { padding: 6px 10px; cursor: pointer; }
+        #search { width: 100%; margin-top: 12px; padding: 8px; font-weight: 600; }
+        .offer { border: 1px solid #ddd; border-radius: 6px; padding: 10px; margin-top: 10px; }
+        .offer.selected { border-color: #2b6cb0; background: #f0f6ff; }
+        .numbers { display: flex; gap: 12px; font-weight: 600; margin: 4px 0; }
+        .actions { display: flex; gap: 8px; margin-top: 6px; }
+        #status { margin-top: 12px; color: #444; white-space: pre-line; }
+        .error { color: #b00020; }
+    </style>
+</head>
+<body>
+<aside>
+    <h1>Find a ride</h1>
+    <p class="hint">Click the map: first where you start, then where you're going.</p>
+    <div class="row">
+        <div><label for="start">Start</label><input id="start" readonly placeholder="click the map"></div>
+        <div><label for="destination">Destination</label><input id="destination" readonly placeholder="then click again"></div>
+    </div>
+    <label for="leave">Leave home at (Bengaluru time)</label>
+    <input id="leave" type="datetime-local">
+    <div class="row">
+        <div><label for="radius">Walk up to (m)</label><input id="radius" type="number" value="1000" min="100" max="2000" step="100"></div>
+        <div><label for="seats">Seats</label><input id="seats" type="number" value="1" min="1" max="6"></div>
+    </div>
+    <button id="search" disabled>Search</button>
+    <div id="status" role="status" aria-live="polite"></div>
+    <div id="offers"></div>
+</aside>
+<div id="map" role="application" aria-label="Map: click to set your start, then your destination"></div>
+
+<script>
+    "use strict";
+    const IST_OFFSET_MINUTES = 330;
+    const state = { start: null, destination: null, layers: L.layerGroup(), ends: L.layerGroup() };
+    const riderId = localStorage.getItem("riderId") || crypto.randomUUID();
+    localStorage.setItem("riderId", riderId);
+
+    const map = L.map("map").setView([12.955, 77.63], 12);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    }).addTo(map);
+    state.ends.addTo(map);
+    state.layers.addTo(map);
+
+    const $ = id => document.getElementById(id);
+    $("leave").value = tomorrowAt("08:30");
+
+    map.on("click", e => {
+        if (!state.start || state.destination) {
+            state.start = e.latlng; state.destination = null;
+        } else {
+            state.destination = e.latlng;
+        }
+        drawEnds();
+    });
+    $("search").addEventListener("click", search);
+
+    function drawEnds() {
+        state.ends.clearLayers(); state.layers.clearLayers(); $("offers").replaceChildren(); $("status").textContent = "";
+        $("start").value = state.start ? fmt(state.start) : "";
+        $("destination").value = state.destination ? fmt(state.destination) : "";
+        if (state.start) L.circleMarker(state.start, { radius: 8, color: "#2f855a", fillOpacity: 0.9 }).bindTooltip("Start").addTo(state.ends);
+        if (state.destination) L.circleMarker(state.destination, { radius: 8, color: "#c53030", fillOpacity: 0.9 }).bindTooltip("Destination").addTo(state.ends);
+        $("search").disabled = !(state.start && state.destination);
+    }
+
+    async function search() {
+        const params = new URLSearchParams({
+            fromLat: state.start.lat, fromLon: state.start.lng, toLat: state.destination.lat, toLon: state.destination.lng,
+            leaveAt: istToInstant($("leave").value), radiusMeters: $("radius").value, seats: $("seats").value
+        });
+        setStatus("Searching…");
+        const { ok, body } = await call("/rides?" + params);
+        if (!ok) return setStatus(problemText(body), true);
+        $("offers").replaceChildren(...body.offers.map(renderOffer));
+        setStatus(body.offers.length
+            ? `${body.offers.length} offer(s) from ${body.tripsConsidered} trips checked.`
+            : `No rides. ${body.tripsConsidered} trips checked:\n` + whyNot(body.rejections));
+        if (body.offers.length) $("offers").firstChild.querySelector("button").click();
+    }
+
+    function renderOffer(offer) {
+        // One booking id per offer, reused on every click: if a response is lost and the rider
+        // clicks again, the API sees a retry of the same booking, never a second one.
+        offer.bookingId = crypto.randomUUID();
+        const card = el("div", "offer");
+        card.append(
+            el("div", "", `Pickup ${time(offer.pickup.eta)} · walk ${offer.walkMeters} m (${offer.walkMinutes} min)`),
+            el("div", "numbers", `${offer.matchPercent}% match · ${offer.kmLeft} km left · ${offer.walkMeters} m walk`),
+            el("div", "", `Drop ${time(offer.drop.eta)}`));
+        const show = el("button", "", "Show on map");
+        const book = el("button", "", `Book ${$("seats").value} seat(s)`);
+        show.addEventListener("click", () => { select(card); drawOffer(offer); });
+        book.addEventListener("click", () => bookOffer(offer, book));
+        const actions = el("div", "actions"); actions.append(show, book); card.append(actions);
+        return card;
+    }
+
+    function drawOffer(offer) {
+        state.layers.clearLayers();
+        const pickup = [offer.pickup.lat, offer.pickup.lon], drop = [offer.drop.lat, offer.drop.lon];
+        L.polyline([state.start, pickup], { dashArray: "4 6", color: "#2f855a" }).bindTooltip("Walk").addTo(state.layers);
+        L.polyline([pickup, drop], { color: "#2b6cb0", weight: 5, opacity: 0.6 }).bindTooltip("In the car (straight line; the real road differs)").addTo(state.layers);
+        L.polyline([drop, state.destination], { dashArray: "4 6", color: "#c53030" }).bindTooltip(`${offer.kmLeft} km still to go`).addTo(state.layers);
+        L.marker(pickup).bindTooltip(`Pickup ${time(offer.pickup.eta)}`).addTo(state.layers);
+        L.marker(drop).bindTooltip(`Drop ${time(offer.drop.eta)}`).addTo(state.layers);
+        map.fitBounds(L.latLngBounds([state.start, pickup, drop, state.destination]).pad(0.2));
+    }
+
+    async function bookOffer(offer, button) {
+        button.disabled = true;
+        const { ok, body } = await call(`/trips/${offer.tripId}/bookings/${offer.bookingId}`, {
+            method: "PUT", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ riderId, pickupIndex: offer.pickup.index, dropIndex: offer.drop.index, seats: Number($("seats").value) })
+        });
+        if (ok) {
+            button.textContent = "Booked ✓";
+            setStatus(`Booked. Be at the pickup by ${time(offer.pickup.eta)}.`);
+        } else {
+            button.disabled = false;
+            setStatus(problemText(body), true);
+        }
+    }
+
+    const REASONS = {
+        ROUTE_NOT_NEARBY: "no route passes within your walk", NO_FREE_SEAT_NEARBY: "full where they pass you",
+        NO_PICKUP_ON_TIME: "not passing at a time that works", NO_DROP_AFTER_PICKUP: "nowhere to drop you after the pickup",
+        NOT_TOWARDS_DESTINATION: "going the other way", BELOW_MIN_MATCH: "don't get you close enough",
+        CAR_SHARE_TOO_SMALL: "you'd mostly be walking", SAME_START_AND_DESTINATION: "start and destination are the same"
+    };
+    function whyNot(rejections) {
+        return Object.entries(rejections).sort((a, b) => b[1] - a[1])
+            .map(([reason, count]) => `• ${count} ${REASONS[reason] || reason}`).join("\n");
+    }
+
+    /** fetch + JSON that never throws: network failures come back as a problem to show. */
+    async function call(url, init) {
+        try {
+            const response = await fetch(url, init);
+            const body = await response.json().catch(() => ({ title: `HTTP ${response.status}` }));
+            return { ok: response.ok, body };
+        } catch (e) {
+            return { ok: false, body: { title: "Network error", detail: "Couldn't reach the server; try again." } };
+        }
+    }
+
+    function select(card) { document.querySelectorAll(".offer").forEach(c => c.classList.toggle("selected", c === card)); }
+    function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
+    function setStatus(text, isError = false) { $("status").textContent = text; $("status").className = isError ? "error" : ""; }
+    function problemText(body) { return `${body.title || "Error"}: ${body.detail || ""}`; }
+    function fmt(latlng) { return `${latlng.lat.toFixed(4)}, ${latlng.lng.toFixed(4)}`; }
+    function time(instant) { return new Date(instant).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }); }
+
+    /** "2026-12-12T08:30" in Bengaluru time → an ISO instant for the API. */
+    function istToInstant(local) {
+        const [date, hm] = local.split("T"); const [y, mo, d] = date.split("-").map(Number); const [h, mi] = hm.split(":").map(Number);
+        return new Date(Date.UTC(y, mo - 1, d, h, mi) - IST_OFFSET_MINUTES * 60_000).toISOString();
+    }
+    function tomorrowAt(hhmm) {
+        const istNow = new Date(Date.now() + IST_OFFSET_MINUTES * 60_000);
+        istNow.setUTCDate(istNow.getUTCDate() + 1);
+        return istNow.toISOString().slice(0, 10) + "T" + hhmm;
+    }
+</script>
+</body>
+</html>

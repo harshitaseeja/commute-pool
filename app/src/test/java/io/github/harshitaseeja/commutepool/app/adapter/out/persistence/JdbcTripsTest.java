@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import java.time.Duration;
@@ -153,6 +154,20 @@ class JdbcTripsTest {
 
         assertThat(trips.couldBeDrivingBetween(when, when.plusSeconds(60), NOW)).doesNotContain(trip);
         assertThatThrownBy(() -> trips.findById(trip.id(), NOW)).isInstanceOf(CorruptTripException.class);
+    }
+
+    @Test
+    void theDatabaseAlsoRefusesTwoActiveBookingsForOneRider() {
+        Trip trip = trip(departure(10), 3);
+        trips.addIfAbsent(trip);
+        UUID rider = UUID.randomUUID();
+        String insert = "insert into booking (id, trip_id, rider_id, from_index, to_index, seats, status)"
+                + " values (?, ?, ?, 0, 5, 1, ?)";
+        jdbc.sql(insert).params(UUID.randomUUID(), trip.id().value(), rider, "NO_SHOW").update();
+        jdbc.sql(insert).params(UUID.randomUUID(), trip.id().value(), rider, "CONFIRMED").update();
+
+        assertThatThrownBy(() -> jdbc.sql(insert).params(UUID.randomUUID(), trip.id().value(), rider, "CONFIRMED").update())
+                .isInstanceOf(DuplicateKeyException.class);
     }
 
     @Test

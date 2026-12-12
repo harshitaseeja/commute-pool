@@ -13,7 +13,7 @@ target/
 # OS
 .DS_Store
 
-# Large downloaded or generated data (OSM extracts, routing graphs)
-data/raw/
-data/graphs/
 .jqwik-database
+# Generated and downloaded data: OSM extracts, GraphHopper graphs, routes, queries, k6 results.
+# All reproducible (routing/README.md, simulator scenarios); some files are far over GitHub's 100 MB.
+data/

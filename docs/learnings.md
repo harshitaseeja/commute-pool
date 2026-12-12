@@ -151,3 +151,36 @@ A `laterMinutes=1000000000` search scanned every trip in the database. Each requ
 that decides how much work happens (radius, time window, route length) now has a cap. A
 `TrafficModel.MAX_FACTOR` lets search work out how long ago a trip could have left and still
 reach the rider.
+
+## Measure before you optimise, and look at the profile, not the guess
+The naive search broke as planned: it holds ~5 searches/s at Tier A (with a p95 18× over target)
+and serves almost nothing at Tier B, against a target of 100/s. The surprise was *why*. A Java Flight Recorder profile (built into the JDK:
+`jcmd <pid> JFR.start`, then `jfr print`) showed over 70% of CPU spent decoding route arrays from
+Postgres, and under 5% in the matching we had worried about. The fix is to load fewer trips
+(filter by place in the database), not to match faster. `docs/experiments/002-naive-search-tier-b.md`.
+
+## An open load model doesn't wait for the server
+k6's `constant-arrival-rate` starts N requests a second whatever happens. A closed model (each
+virtual user waits for its last response) slows down when the server does, so it under-reports
+latency ("coordinated omission"). Real riders don't wait for each other.
+
+## Seeded simulation
+The simulator draws everything from one `SplittableRandom` seed (its algorithm is fixed by the
+JDK spec), keeps results in input order even when the HTTP calls run in parallel, and derives
+trip ids from scenario + seed + index. Same scenario, same seed: the same files, the same
+database, the same load test. Publishing twice is a retry, not a duplicate.
+
+## A load test can lie in small ways
+The first write-up of experiment 002 had to be redone after review. Its "achieved rate" divided
+by a duration that included k6's graceful stop, so it looked as if the server capped
+throughput. k6 itself dropped 9% of arrivals for lack of virtual users. Latency percentiles mixed
+in fast 503s, which flattered the median. And "CPU pinning" isolated nothing, because the API ran
+outside Docker. The conclusion survived; the numbers needed fixing. Report what the generator
+delivered (`dropped`), latency of successes separately, and every setup limit next to the
+results.
+
+## Check exit codes, especially in pipelines
+`simulator/sim.sh tier_b routes | tail -1` printed an empty line and exited 0, because the pipe
+reports `tail`'s status, not the simulator's. The routing run had failed (rightly) on a
+zero-length route, and the old routes file got published. Tools should fail loudly (non-zero
+exit, refuse unknown options, refuse more than 1% unroutable trips), and scripts must look.

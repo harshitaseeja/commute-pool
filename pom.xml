@@ -30,6 +30,7 @@
         <module>domain</module>
         <module>application</module>
         <module>app</module>
+        <module>simulator</module>
     </modules>
 
     <properties>
