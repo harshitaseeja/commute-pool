@@ -59,7 +59,7 @@ class SeatMapPropertyTest {
                 Arbitraries.integers().between(1, 3),
                 Arbitraries.of(BookingStatus.class)
         ).as((start, length, seats, status) -> Booking.restore(TestIds.bookingId(), TestIds.riderId(),
-                new SeatInterval(start, start + length), seats, status));
+                new SeatInterval(start, start + length), seats, TestIds.pin(), status, null, 0));
         return one.list().ofMaxSize(8);
     }
 

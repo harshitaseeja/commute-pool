@@ -1,8 +1,10 @@
 package io.github.harshitaseeja.commutepool.testing;
 
+import io.github.harshitaseeja.commutepool.driver.DriverId;
 import io.github.harshitaseeja.commutepool.rider.RiderId;
 import io.github.harshitaseeja.commutepool.trip.BookingId;
 import io.github.harshitaseeja.commutepool.trip.TripId;
+import io.github.harshitaseeja.commutepool.trip.TripPin;
 
 import java.util.UUID;
 
@@ -22,5 +24,14 @@ public final class TestIds {
 
     public static RiderId riderId() {
         return new RiderId(UUID.randomUUID());
+    }
+
+    public static DriverId driverId() {
+        return new DriverId(UUID.randomUUID());
+    }
+
+    /** The same PIN every time: tests that care about PINs make their own. */
+    public static TripPin pin() {
+        return new TripPin("1234");
     }
 }

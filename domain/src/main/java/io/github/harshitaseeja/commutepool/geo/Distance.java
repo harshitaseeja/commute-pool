@@ -27,4 +27,17 @@ public final class Distance {
         double h = sinLat * sinLat + Math.cos(lat1) * Math.cos(lat2) * sinLon * sinLon;
         return 2 * EARTH_RADIUS_METERS * Math.asin(Math.min(1, Math.sqrt(h)));
     }
+
+    /**
+     * The point {@code meters} away from {@code from} heading {@code bearingRadians} (0 = north,
+     * π/2 = east), on a flat local approximation: within a metre for the few hundred metres it is
+     * used over (privacy zones).
+     */
+    public static GeoPoint moved(GeoPoint from, double bearingRadians, double meters) {
+        double north = meters * Math.cos(bearingRadians);
+        double east = meters * Math.sin(bearingRadians);
+        double dLat = Math.toDegrees(north / EARTH_RADIUS_METERS);
+        double dLon = Math.toDegrees(east / (EARTH_RADIUS_METERS * Math.cos(Math.toRadians(from.lat()))));
+        return new GeoPoint(from.lat() + dLat, from.lon() + dLon);
+    }
 }

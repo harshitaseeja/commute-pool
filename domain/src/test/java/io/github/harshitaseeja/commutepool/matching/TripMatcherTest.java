@@ -106,7 +106,7 @@ class TripMatcherTest {
     void seatFreedAtThePickupPointIsOffered() {
         Trip trip = eastbound(1);
         Offer alone = offer(MATCHER.match(trip, query(HOME, OFFICE, LEAVE_0832), NOW));
-        trip.book(TestIds.bookingId(), TestIds.riderId(), new SeatInterval(0, alone.pickup().index()), 1, NOW);
+        trip.book(TestIds.bookingId(), TestIds.riderId(), new SeatInterval(0, alone.pickup().index()), 1, TestIds.pin(), NOW);
 
         assertThat(MATCHER.match(trip, query(HOME, OFFICE, LEAVE_0832), NOW)).isEqualTo(alone);
     }
@@ -115,7 +115,7 @@ class TripMatcherTest {
     void riderIsDroppedWhereTheCarFillsUp() {
         Trip trip = eastbound(1);
         RoutePoint fillsUp = firstPointEastOf(trip.route(), 77.66);
-        trip.book(TestIds.bookingId(), TestIds.riderId(), new SeatInterval(fillsUp.index(), trip.route().lastIndex()), 1, NOW);
+        trip.book(TestIds.bookingId(), TestIds.riderId(), new SeatInterval(fillsUp.index(), trip.route().lastIndex()), 1, TestIds.pin(), NOW);
 
         Offer o = offer(MATCHER.match(trip, query(HOME, OFFICE, LEAVE_0832), NOW));
 
@@ -126,7 +126,7 @@ class TripMatcherTest {
     @Test
     void multiSeatSearchNeedsThatManyFreeSeats() {
         Trip trip = eastbound(3);
-        trip.book(TestIds.bookingId(), TestIds.riderId(), new SeatInterval(0, trip.route().lastIndex()), 2, NOW);
+        trip.book(TestIds.bookingId(), TestIds.riderId(), new SeatInterval(0, trip.route().lastIndex()), 2, TestIds.pin(), NOW);
         RideQuery two = new RideQuery(HOME, OFFICE, LEAVE_0832, SearchSettings.defaults().withSeats(2));
 
         assertThat(MATCHER.match(trip, two, NOW)).isEqualTo(new MatchResult.Rejected(Rejection.NO_FREE_SEAT_NEARBY));
@@ -221,7 +221,7 @@ class TripMatcherTest {
         // Capacity 1, someone rides points 44-47. Getting in at the nearest point (43) means getting
         // out at 44, nowhere near the office. Walking a bit further to 47 gives a real ride.
         Trip trip = eastbound(1);
-        trip.book(TestIds.bookingId(), TestIds.riderId(), new SeatInterval(44, 47), 1, NOW);
+        trip.book(TestIds.bookingId(), TestIds.riderId(), new SeatInterval(44, 47), 1, TestIds.pin(), NOW);
 
         Offer o = offer(MATCHER.match(trip, query(HOME, OFFICE, LEAVE_0832), NOW));
 

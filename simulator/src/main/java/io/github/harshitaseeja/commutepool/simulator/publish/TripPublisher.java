@@ -16,7 +16,7 @@ import java.util.UUID;
 public final class TripPublisher {
 
     /** The request body of {@code PUT /trips/{id}}: vertices as objects, as the API expects. */
-    record Body(Instant departure, int seats, List<ApiVertex> route) {
+    record Body(UUID driverId, Instant departure, int seats, List<ApiVertex> route) {
     }
 
     record ApiVertex(double lat, double lon, double seconds) {
@@ -34,7 +34,7 @@ public final class TripPublisher {
         try {
             return api.put().uri("/trips/{id}", idOnDay(trip, day))
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(new Body(departure, trip.seats(), apiRoute(trip)))
+                    .body(new Body(trip.driverId(), departure, trip.seats(), apiRoute(trip)))
                     .retrieve().toBodilessEntity().getStatusCode().value();
         } catch (RestClientResponseException e) {
             return e.getStatusCode().value();

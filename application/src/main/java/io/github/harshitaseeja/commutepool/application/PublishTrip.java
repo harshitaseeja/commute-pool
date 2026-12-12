@@ -1,5 +1,6 @@
 package io.github.harshitaseeja.commutepool.application;
 
+import io.github.harshitaseeja.commutepool.driver.DriverId;
 import io.github.harshitaseeja.commutepool.geo.ServiceArea;
 import io.github.harshitaseeja.commutepool.trip.Route;
 import io.github.harshitaseeja.commutepool.trip.StopPolicy;
@@ -26,6 +27,12 @@ public final class PublishTrip {
     public static final double ROUTE_SPACING_METERS = 50;
 
     /**
+     * No pickup or drop this close (straight line) to either end of the route, which is usually
+     * the driver's home or office: search results never show the driver's doorstep (ADR-0011).
+     */
+    public static final double DOORSTEP_METERS = 300;
+
+    /**
      * The longest drive on empty roads we accept. Search relies on it: with the worst traffic a
      * model may report, no trip lasts longer than {@code MAX_FREE_FLOW × TrafficModel.MAX_FACTOR}.
      */
@@ -36,9 +43,10 @@ public final class PublishTrip {
      * The departure is kept to the second: people plan in minutes, and the database stores less
      * than nanoseconds, so a finer time wouldn't survive a round trip (and a retry would look different).
      */
-    public record Command(TripId tripId, List<Vertex> route, Instant departure, int seats) {
+    public record Command(TripId tripId, DriverId driverId, List<Vertex> route, Instant departure, int seats) {
         public Command {
             Objects.requireNonNull(tripId, "tripId");
+            Objects.requireNonNull(driverId, "driverId");
             departure = Objects.requireNonNull(departure, "departure").truncatedTo(ChronoUnit.SECONDS);
             route = List.copyOf(route);
         }
@@ -73,12 +81,12 @@ public final class PublishTrip {
             throw new IllegalArgumentException("departure is in the past: " + command.departure());
         }
         command.route().forEach(v -> area.requireInside(v.point(), "route point"));
-        Route route = Route.densify(command.route(), ROUTE_SPACING_METERS, stops);
+        Route route = Route.densify(command.route(), ROUTE_SPACING_METERS, stops.and(awayFromTheEnds(command.route())));
         if (route.freeFlowSeconds() > MAX_FREE_FLOW.toSeconds()) {
             throw new IllegalArgumentException("route takes longer than " + MAX_FREE_FLOW.toMinutes()
                     + " minutes on empty roads");
         }
-        Trip trip = Trip.publish(command.tripId(), route, command.departure(), command.seats());
+        Trip trip = Trip.publish(command.tripId(), command.driverId(), route, command.departure(), command.seats());
         return transactions.inTransaction(() -> addUnlessRetry(trip, now));
     }
 
@@ -97,8 +105,16 @@ public final class PublishTrip {
         return new Result(existing, false);
     }
 
+    private static StopPolicy awayFromTheEnds(List<Vertex> route) {
+        if (route.isEmpty()) {
+            return StopPolicy.ANYWHERE; // Route.densify says what's wrong with it
+        }
+        return StopPolicy.awayFrom(List.of(route.getFirst().point(), route.getLast().point()), DOORSTEP_METERS);
+    }
+
     private static boolean samePublish(Trip a, Trip b) {
-        return a.departure().equals(b.departure())
+        return a.driverId().equals(b.driverId())
+                && a.departure().equals(b.departure())
                 && a.seatCapacity() == b.seatCapacity()
                 && a.route().points().equals(b.route().points());
     }

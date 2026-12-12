@@ -8,6 +8,7 @@ import io.github.harshitaseeja.commutepool.application.TripFilter;
 import io.github.harshitaseeja.commutepool.application.Trips;
 import io.github.harshitaseeja.commutepool.matching.TrafficModel;
 import io.github.harshitaseeja.commutepool.trip.Booking;
+import io.github.harshitaseeja.commutepool.trip.BookingId;
 import io.github.harshitaseeja.commutepool.trip.Route;
 import io.github.harshitaseeja.commutepool.trip.Trip;
 import io.github.harshitaseeja.commutepool.trip.TripId;
@@ -19,6 +20,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -41,9 +43,10 @@ public final class JdbcTrips implements Trips {
     private static final Logger log = LoggerFactory.getLogger(JdbcTrips.class);
 
     /** A trip row's small columns, and its route (~13 KB, the expensive part to read). */
-    private static final String HEADER_COLUMNS = "id, departure, seat_capacity";
+    private static final String HEADER_COLUMNS = "id, driver_id, departure, seat_capacity, started_at";
     private static final String ROUTE_COLUMNS = "point_lat, point_lon, point_offset_m, point_free_flow_s, point_stoppable";
-    private static final String BOOKING_COLUMNS = "id, trip_id, rider_id, from_index, to_index, seats, status";
+    private static final String BOOKING_COLUMNS =
+            "id, trip_id, rider_id, from_index, to_index, seats, pin, status, driver_arrived_at, pin_failures";
 
     /** Postgres SQLSTATE for "canceling statement due to lock timeout". */
     private static final String LOCK_NOT_AVAILABLE = "55P03";
@@ -61,14 +64,14 @@ public final class JdbcTrips implements Trips {
     private static final double RADIUS_MARGIN = 1.01;
 
     /**
-     * The trips a {@link TripFilter} describes, possibly a few more. In order: the departure range
-     * (an index), the exact end-of-trip test (a plain column), then the route corridor near the
-     * pickup and near the drop (the GiST index, then the cheap exact distance on the simplified
-     * line, widened by its tolerance).
+     * The trips a {@link TripFilter} describes, possibly a few more. In order: the expected
+     * departure range (an index; the start time once the driver has started), the exact
+     * end-of-trip test (a plain column), then the route corridor near the pickup and near the drop
+     * (the GiST index, then the cheap exact distance on the simplified line, widened by its tolerance).
      */
     private static final String CANDIDATES = """
-            departure between :lowest and :latest
-            and departure + make_interval(secs => free_flow_seconds * :maxFactor) >= :earliest
+            expected_departure between :lowest and :latest
+            and expected_departure + make_interval(secs => free_flow_seconds * :maxFactor) >= :earliest
             and ST_DWithin(corridor, %s, :pickupRadius + route_corridor_tolerance_m())
             and ST_DWithin(corridor, %s, :dropRadius + route_corridor_tolerance_m())"""
             .formatted(corridorPoint("pickup"), corridorPoint("drop"));
@@ -84,9 +87,10 @@ public final class JdbcTrips implements Trips {
     @Override
     public boolean addIfAbsent(Trip trip) {
         TripRows.RouteArrays route = TripRows.RouteArrays.of(trip.route());
-        int inserted = jdbc.sql("insert into trip (" + HEADER_COLUMNS + ", " + ROUTE_COLUMNS + ") values (?, ?, ?, ?, ?, ?, ?, ?)"
-                        + " on conflict (id) do nothing")
-                .params(trip.id().value(), toUtc(trip.departure()), trip.seatCapacity(),
+        int inserted = jdbc.sql("insert into trip (" + HEADER_COLUMNS + ", " + ROUTE_COLUMNS + ")"
+                        + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (id) do nothing")
+                .params(trip.id().value(), trip.driverId().value(), toUtc(trip.departure()), trip.seatCapacity(),
+                        trip.startedAt().map(TripRows::toUtc).orElse(null),
                         route.lat(), route.lon(), route.offset(), route.freeFlow(), route.stoppable())
                 .update();
         if (inserted == 0) {
@@ -155,15 +159,51 @@ public final class JdbcTrips implements Trips {
 
     @Override
     public void addBooking(TripId tripId, Booking b) {
-        int inserted = jdbc.sql("""
-                        insert into booking (id, trip_id, rider_id, from_index, to_index, seats, status)
-                        values (?, ?, ?, ?, ?, ?, ?)
-                        on conflict (id) do nothing""")
+        int inserted = jdbc.sql("insert into booking (" + BOOKING_COLUMNS + ") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                        + " on conflict (id) do nothing")
                 .params(b.id().value(), tripId.value(), b.riderId().value(), b.interval().fromIndex(),
-                        b.interval().toIndex(), b.seats(), b.status().name())
+                        b.interval().toIndex(), b.seats(), b.pin().digits(), b.status().name(),
+                        b.driverArrivedAt().map(TripRows::toUtc).orElse(null), b.pinFailures())
                 .update();
         if (inserted == 0) {
             throw new BookingIdInUseException(b.id());
+        }
+    }
+
+    @Override
+    public void markStarted(TripId tripId, Instant startedAt) {
+        int updated = jdbc.sql("update trip set started_at = ? where id = ? and started_at is null")
+                .params(toUtc(startedAt), tripId.value())
+                .update();
+        requireOneRow(updated, "start trip " + tripId.value());
+    }
+
+    @Override
+    public void updateBooking(TripId tripId, Booking b) {
+        int updated = jdbc.sql("update booking set status = ?, driver_arrived_at = ?, pin_failures = ?"
+                        + " where id = ? and trip_id = ?")
+                .params(b.status().name(), b.driverArrivedAt().map(TripRows::toUtc).orElse(null), b.pinFailures(),
+                        b.id().value(), tripId.value())
+                .update();
+        requireOneRow(updated, "update booking " + b.id().value());
+    }
+
+    @Override
+    public Optional<BookingOnTrip> findBooking(TripId tripId, BookingId bookingId) {
+        return jdbc.sql("select b.id, b.trip_id, b.rider_id, b.from_index, b.to_index, b.seats, b.pin, b.status,"
+                        + " b.driver_arrived_at, b.pin_failures, t.departure, t.started_at"
+                        + " from booking b join trip t on t.id = b.trip_id"
+                        + " where b.id = ? and b.trip_id = ?")
+                .params(bookingId.value(), tripId.value())
+                .query((rs, n) -> new BookingOnTrip(TripRows.bookingRow(rs, n).booking(),
+                        rs.getObject("departure", OffsetDateTime.class).toInstant(), TripRows.nullableInstant(rs, "started_at")))
+                .optional();
+    }
+
+    /** A write that changed nothing means the caller's picture of the database was wrong: fail loudly. */
+    private static void requireOneRow(int updated, String what) {
+        if (updated != 1) {
+            throw new IllegalStateException("expected to " + what + ", changed " + updated + " rows");
         }
     }
 

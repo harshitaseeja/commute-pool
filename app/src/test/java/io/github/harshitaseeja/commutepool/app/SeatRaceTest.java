@@ -1,5 +1,6 @@
 package io.github.harshitaseeja.commutepool.app;
 
+import io.github.harshitaseeja.commutepool.driver.DriverId;
 import io.github.harshitaseeja.commutepool.application.BookSeat;
 import io.github.harshitaseeja.commutepool.application.PublishTrip;
 import io.github.harshitaseeja.commutepool.geo.GeoPoint;
@@ -59,7 +60,7 @@ class SeatRaceTest {
     void twentyRidersOneSeatOneWinner() throws Exception {
         TripId trip = publish(1);
 
-        Map<Outcome, Long> outcomes = race(trip, Collections.nCopies(20, new Request(new SeatInterval(0, 10), 1)));
+        Map<Outcome, Long> outcomes = race(trip, Collections.nCopies(20, new Request(new SeatInterval(10, 20), 1)));
 
         assertThat(storedSeats(trip)).isEqualTo(1);
         assertThat(outcomes).containsEntry(Outcome.BOOKED, 1L).containsEntry(Outcome.NO_SEATS, 19L)
@@ -71,8 +72,8 @@ class SeatRaceTest {
         TripId trip = publish(1);
         List<Request> requests = new ArrayList<>();
         for (int i = 0; i < 10; i++) {
-            requests.add(new Request(new SeatInterval(0, 10), 1));
-            requests.add(new Request(new SeatInterval(5, 15), 1));
+            requests.add(new Request(new SeatInterval(10, 20), 1));
+            requests.add(new Request(new SeatInterval(15, 25), 1));
         }
 
         Map<Outcome, Long> outcomes = race(trip, requests);
@@ -85,8 +86,8 @@ class SeatRaceTest {
     void adjacentStretchesOnOneSeatBothWin() throws Exception {
         TripId trip = publish(1);
 
-        Map<Outcome, Long> outcomes = race(trip, List.of(new Request(new SeatInterval(0, 5), 1),
-                new Request(new SeatInterval(5, 10), 1)));
+        Map<Outcome, Long> outcomes = race(trip, List.of(new Request(new SeatInterval(10, 15), 1),
+                new Request(new SeatInterval(15, 20), 1)));
 
         assertThat(outcomes).containsEntry(Outcome.BOOKED, 2L);
         assertThat(storedSeats(trip)).isEqualTo(2);
@@ -96,7 +97,7 @@ class SeatRaceTest {
     void multiSeatRequestsNeverOverfillTheCar() throws Exception {
         TripId trip = publish(3);
 
-        Map<Outcome, Long> outcomes = race(trip, Collections.nCopies(10, new Request(new SeatInterval(0, 10), 2)));
+        Map<Outcome, Long> outcomes = race(trip, Collections.nCopies(10, new Request(new SeatInterval(10, 20), 2)));
 
         assertThat(outcomes).containsEntry(Outcome.BOOKED, 1L).doesNotContainKey(Outcome.ERROR);
         assertThat(storedSeats(trip)).isEqualTo(2);
@@ -163,7 +164,7 @@ class SeatRaceTest {
     }
 
     private static PublishTrip.Command command(TripId id, int seats) {
-        List<Vertex> route = List.of(new Vertex(new GeoPoint(12.95, 77.60), 0), new Vertex(new GeoPoint(12.95, 77.61), 108));
-        return new PublishTrip.Command(id, route, Instant.now().plus(1, ChronoUnit.DAYS), seats);
+        List<Vertex> route = List.of(new Vertex(new GeoPoint(12.95, 77.60), 0), new Vertex(new GeoPoint(12.95, 77.63), 324));
+        return new PublishTrip.Command(id, new DriverId(UUID.randomUUID()), route, Instant.now().plus(1, ChronoUnit.DAYS), seats);
     }
 }

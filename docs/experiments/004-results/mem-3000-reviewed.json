@@ -1,0 +1,32 @@
+{
+  "riderUpdatesPerSecond" : 1751,
+  "reportMillis" : {
+    "p99" : 50.661,
+    "p50" : 5.143,
+    "p95" : 25.469,
+    "max" : 174.768
+  },
+  "reportStatuses" : {
+    "-1" : 308,
+    "202" : 327498
+  },
+  "fanOutMillis" : {
+    "p99" : 52.0,
+    "p50" : 6.0,
+    "p95" : 24.0,
+    "max" : 154.0
+  },
+  "trips" : 6000,
+  "reportsPerSecond" : 2732,
+  "riderStates" : {
+    "ENDED" : 1248,
+    "LIVE" : 210097,
+    "ON_THE_WAY" : 7438
+  },
+  "watchFailures" : 0,
+  "errors" : {
+    "report: ConnectException Connection reset by peer (connect failed)" : 268,
+    "report: IOException HTTP/1.1 header parser received no bytes" : 40
+  },
+  "watchers" : 6000
+}

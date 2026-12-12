@@ -52,7 +52,7 @@ class PoolExhaustedTest {
                 + tomorrow).exchange();
         MvcTestResult booking = mvc.put().uri("/trips/{t}/bookings/{b}", UUID.randomUUID(), UUID.randomUUID())
                 .contentType("application/json")
-                .content("{\"riderId\": \"%s\", \"pickupIndex\": 0, \"dropIndex\": 5, \"seats\": 1}".formatted(UUID.randomUUID()))
+                .content("{\"riderId\": \"%s\", \"pickupIndex\": 1000000, \"dropIndex\": 1000005, \"seats\": 1}".formatted(UUID.randomUUID()))
                 .exchange();
 
         release.countDown();

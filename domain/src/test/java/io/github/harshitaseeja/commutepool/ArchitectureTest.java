@@ -18,11 +18,13 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
  *
  * <pre>
  *   common               argument checks; depends on nothing
- *   geo   rider          only on common
- *     \   /
- *     trip               routes, trips, bookings, seats
- *       |
- *   matching             who can ride with whom
+ *   geo  rider  driver   only on common
+ *     \   |   /
+ *       trip             routes, trips, bookings, seats, the live-trip rules
+ *        |
+ *     matching           who can ride with whom
+ *        |
+ *       live             what riders see of a started trip
  * </pre>
  */
 @AnalyzeClasses(packages = "io.github.harshitaseeja.commutepool", importOptions = ImportOption.DoNotIncludeTests.class)
@@ -49,6 +51,17 @@ class ArchitectureTest {
     static final ArchRule riderDependsOnNoOtherDomainPackage = noClasses()
             .that().resideInAPackage(ROOT + "rider..")
             .should().dependOnClassesThat().resideInAnyPackage(ROOT + "geo..", ROOT + "trip..", ROOT + "matching..");
+
+    @ArchTest
+    static final ArchRule driverDependsOnNoOtherDomainPackage = noClasses()
+            .that().resideInAPackage(ROOT + "driver..")
+            .should().dependOnClassesThat().resideInAnyPackage(ROOT + "geo..", ROOT + "rider..", ROOT + "trip..",
+                    ROOT + "matching..", ROOT + "live..");
+
+    @ArchTest
+    static final ArchRule nothingButLiveKnowsAboutLive = noClasses()
+            .that().resideOutsideOfPackage(ROOT + "live..")
+            .should().dependOnClassesThat().resideInAPackage(ROOT + "live..");
 
     @ArchTest
     static final ArchRule tripDoesNotKnowAboutMatching = noClasses()

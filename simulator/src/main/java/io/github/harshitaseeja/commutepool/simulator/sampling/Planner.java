@@ -29,11 +29,12 @@ public final class Planner {
             Point hubPoint = sampler.pointNear(hub);
             int seats = sampler.seats(s.seatWeights());
             LocalTime morning = sampler.time(s.morning());
+            UUID driver = driverId(s, i);
             trips.add(new PlannedTrip(id(s, "trip", i, Direction.MORNING), home.name(), hub.name(), Direction.MORNING,
-                    morning, seats, homePoint, hubPoint));
+                    morning, seats, homePoint, hubPoint, driver));
             if (sampler.chance(s.eveningShare())) {
                 trips.add(new PlannedTrip(id(s, "trip", i, Direction.EVENING), home.name(), hub.name(), Direction.EVENING,
-                        sampler.time(s.evening()), seats, hubPoint, homePoint));
+                        sampler.time(s.evening()), seats, hubPoint, homePoint, driver));
             }
         }
         return trips;
@@ -50,6 +51,12 @@ public final class Planner {
                     sampler.time(s.morning())));
         }
         return searches;
+    }
+
+    /** Driver {@code index} of the scenario: the same person every simulated day. */
+    static UUID driverId(Scenario s, int index) {
+        String key = s.name() + ":" + s.seed() + ":driver:" + index;
+        return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
     }
 
     /** The same scenario, seed and position always give the same id, so publishing twice is a retry. */

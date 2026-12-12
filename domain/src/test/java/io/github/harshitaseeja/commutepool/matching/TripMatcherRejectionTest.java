@@ -47,7 +47,7 @@ class TripMatcherRejectionTest {
     @Test
     void noFreeSeatNearby() {
         Trip full = eastbound(1);
-        full.book(TestIds.bookingId(), TestIds.riderId(), new SeatInterval(0, full.route().lastIndex()), 1, NOW);
+        full.book(TestIds.bookingId(), TestIds.riderId(), new SeatInterval(0, full.route().lastIndex()), 1, TestIds.pin(), NOW);
 
         assertRejected(MATCHER.match(full, query(HOME, OFFICE, LEAVE_0832), NOW), Rejection.NO_FREE_SEAT_NEARBY);
     }

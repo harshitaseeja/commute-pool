@@ -1,0 +1,27 @@
+{
+  "fanOutMillis" : {
+    "max" : 161.0,
+    "p95" : 26.0,
+    "p50" : 8.0,
+    "p99" : 47.0
+  },
+  "reportStatuses" : {
+    "-1" : 28,
+    "202" : 178464
+  },
+  "watchers" : 3000,
+  "reportsPerSecond" : 1487,
+  "riderUpdatesPerSecond" : 1020,
+  "watchFailures" : 34,
+  "reportMillis" : {
+    "max" : 161.024,
+    "p95" : 24.108,
+    "p50" : 6.766,
+    "p99" : 43.225
+  },
+  "trips" : 3000,
+  "riderStates" : {
+    "LIVE" : 122413,
+    "ON_THE_WAY" : 3584
+  }
+}

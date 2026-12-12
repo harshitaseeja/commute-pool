@@ -8,11 +8,13 @@ import io.github.harshitaseeja.commutepool.trip.BookingId;
 import io.github.harshitaseeja.commutepool.trip.SeatInterval;
 import io.github.harshitaseeja.commutepool.trip.Trip;
 import io.github.harshitaseeja.commutepool.trip.TripId;
+import io.github.harshitaseeja.commutepool.trip.TripPin;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.random.RandomGenerator;
 
 /**
  * Use case: a rider books seats on a stretch of a trip, instantly (framing §7).
@@ -39,12 +41,15 @@ public final class BookSeat {
     private final Trips trips;
     private final Transactions transactions;
     private final TrafficModel traffic;
+    private final RandomGenerator pins;
     private final Clock clock;
 
-    public BookSeat(Trips trips, Transactions transactions, TrafficModel traffic, Clock clock) {
+    /** @param pins makes trip PINs: a secure generator in production, so PINs can't be guessed */
+    public BookSeat(Trips trips, Transactions transactions, TrafficModel traffic, RandomGenerator pins, Clock clock) {
         this.trips = Objects.requireNonNull(trips, "trips");
         this.transactions = Objects.requireNonNull(transactions, "transactions");
         this.traffic = Objects.requireNonNull(traffic, "traffic");
+        this.pins = Objects.requireNonNull(pins, "pins");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
@@ -63,19 +68,20 @@ public final class BookSeat {
             // for 1 seat in 10 of 10 runs; docs/experiments/001-last-seat-race.md).
             Trip trip = trips.lockById(command.tripId(), now)
                     .orElseThrow(() -> new TripNotFoundException(command.tripId()));
-            Optional<Booking> earlier = trip.bookings().stream().filter(b -> b.id().equals(command.bookingId())).findFirst();
+            Optional<Booking> earlier = trip.booking(command.bookingId());
             if (earlier.isPresent()) {
-                return new Result(book(trip, command, now), false); // a retry: same booking, or refused if different
+                // a retry: same booking (its PIN unchanged), or refused if different
+                return new Result(book(trip, command, earlier.get().pin(), now), false);
             }
             rejectIfPickupPassed(trip, command.interval(), now);
-            Booking booking = book(trip, command, now);
+            Booking booking = book(trip, command, TripPin.random(pins), now);
             trips.addBooking(trip.id(), booking);
             return new Result(booking, true);
         });
     }
 
-    private static Booking book(Trip trip, Command command, Instant now) {
-        return trip.book(command.bookingId(), command.riderId(), command.interval(), command.seats(), now);
+    private static Booking book(Trip trip, Command command, TripPin pin, Instant now) {
+        return trip.book(command.bookingId(), command.riderId(), command.interval(), command.seats(), pin, now);
     }
 
     /** Same ETA as search (departure + free-flow × traffic), so what search offers, booking accepts. */

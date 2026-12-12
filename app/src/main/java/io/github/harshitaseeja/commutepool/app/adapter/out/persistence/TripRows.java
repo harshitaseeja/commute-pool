@@ -1,5 +1,6 @@
 package io.github.harshitaseeja.commutepool.app.adapter.out.persistence;
 
+import io.github.harshitaseeja.commutepool.driver.DriverId;
 import io.github.harshitaseeja.commutepool.rider.RiderId;
 import io.github.harshitaseeja.commutepool.trip.Booking;
 import io.github.harshitaseeja.commutepool.trip.BookingId;
@@ -9,6 +10,7 @@ import io.github.harshitaseeja.commutepool.trip.RoutePoint;
 import io.github.harshitaseeja.commutepool.trip.SeatInterval;
 import io.github.harshitaseeja.commutepool.trip.Trip;
 import io.github.harshitaseeja.commutepool.trip.TripId;
+import io.github.harshitaseeja.commutepool.trip.TripPin;
 
 import java.sql.Array;
 import java.sql.ResultSet;
@@ -34,13 +36,14 @@ final class TripRows {
      * attached. Rebuilding is kept out of the row mapper so one corrupt trip can be skipped without
      * failing the whole query.
      */
-    record TripRow(UUID id, Instant departure, int seatCapacity) {
+    record TripRow(UUID id, UUID driverId, Instant departure, int seatCapacity, Instant startedAt) {
         /**
          * @throws CorruptTripException if the stored data breaks a domain rule
          */
         Trip toTrip(Route route, Collection<Booking> bookings, Instant now) {
             try {
-                return Trip.restore(new TripId(id), route, departure, seatCapacity, bookings, now);
+                return Trip.restore(new Trip.Stored(new TripId(id), new DriverId(driverId), route, departure,
+                        seatCapacity, startedAt, bookings), now);
             } catch (IllegalArgumentException | IllegalStateException e) {
                 throw new CorruptTripException(id, e);
             }
@@ -87,9 +90,10 @@ final class TripRows {
         }
     }
 
-    /** Reads {@code id, departure, seat_capacity}. */
+    /** Reads {@code id, driver_id, departure, seat_capacity, started_at}. */
     static TripRow tripRow(ResultSet rs, int rowNum) throws SQLException {
-        return new TripRow(rs.getObject("id", UUID.class), instant(rs, "departure"), rs.getInt("seat_capacity"));
+        return new TripRow(rs.getObject("id", UUID.class), rs.getObject("driver_id", UUID.class),
+                instant(rs, "departure"), rs.getInt("seat_capacity"), nullableInstant(rs, "started_at"));
     }
 
     /** Reads {@code id} and the five {@code point_*} arrays. */
@@ -104,7 +108,8 @@ final class TripRows {
         Booking booking = Booking.restore(new BookingId(rs.getObject("id", UUID.class)),
                 new RiderId(rs.getObject("rider_id", UUID.class)),
                 new SeatInterval(rs.getInt("from_index"), rs.getInt("to_index")), rs.getInt("seats"),
-                BookingStatus.valueOf(rs.getString("status")));
+                new TripPin(rs.getString("pin")), BookingStatus.valueOf(rs.getString("status")),
+                nullableInstant(rs, "driver_arrived_at"), rs.getInt("pin_failures"));
         return new BookingRow(rs.getObject("trip_id", UUID.class), booking);
     }
 
@@ -115,6 +120,11 @@ final class TripRows {
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {
         return rs.getObject(column, OffsetDateTime.class).toInstant();
+    }
+
+    static Instant nullableInstant(ResultSet rs, String column) throws SQLException {
+        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
+        return value == null ? null : value.toInstant();
     }
 
     private static double[] doubles(Array array) throws SQLException {

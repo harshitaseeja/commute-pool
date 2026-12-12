@@ -1,6 +1,7 @@
 package io.github.harshitaseeja.commutepool.app.adapter.in.web;
 
 import io.github.harshitaseeja.commutepool.application.PublishTrip;
+import io.github.harshitaseeja.commutepool.driver.DriverId;
 import io.github.harshitaseeja.commutepool.geo.GeoPoint;
 import io.github.harshitaseeja.commutepool.trip.Route;
 import io.github.harshitaseeja.commutepool.trip.Trip;
@@ -29,8 +30,9 @@ class TripController {
     record RouteVertex(double lat, double lon, double seconds) {
     }
 
-    record PublishTripRequest(Instant departure, int seats, List<RouteVertex> route) {
+    record PublishTripRequest(UUID driverId, Instant departure, int seats, List<RouteVertex> route) {
         PublishTripRequest {
+            Objects.requireNonNull(driverId, "driverId");
             Objects.requireNonNull(departure, "departure");
             Objects.requireNonNull(route, "route");
             if (route.size() > Route.MAX_POINTS || route.contains(null)) {
@@ -39,17 +41,24 @@ class TripController {
         }
     }
 
-    record TripResponse(UUID id, Instant departure, int seats, int routePoints, double lengthMeters) {
-        static TripResponse of(Trip trip) {
+    /**
+     * The driver's own view of what they published. {@code stopNumberOffset} turns a route point
+     * index into the stop number riders see ({@link StopNumbers}): only the driver is told it.
+     */
+    record TripResponse(UUID id, Instant departure, int seats, int routePoints, double lengthMeters,
+                        int stopNumberOffset) {
+        static TripResponse of(Trip trip, int stopNumberOffset) {
             return new TripResponse(trip.id().value(), trip.departure(), trip.seatCapacity(),
-                    trip.route().points().size(), trip.route().lengthMeters());
+                    trip.route().points().size(), trip.route().lengthMeters(), stopNumberOffset);
         }
     }
 
     private final PublishTrip publishTrip;
+    private final StopNumbers stopNumbers;
 
-    TripController(PublishTrip publishTrip) {
+    TripController(PublishTrip publishTrip, StopNumbers stopNumbers) {
         this.publishTrip = publishTrip;
+        this.stopNumbers = stopNumbers;
     }
 
     @PutMapping("/trips/{tripId}")
@@ -58,8 +67,9 @@ class TripController {
                 .map(v -> new Vertex(new GeoPoint(v.lat(), v.lon()), v.seconds()))
                 .toList();
         PublishTrip.Result result = publishTrip.publish(
-                new PublishTrip.Command(new TripId(tripId), route, request.departure(), request.seats()));
+                new PublishTrip.Command(new TripId(tripId), new DriverId(request.driverId()), route, request.departure(),
+                        request.seats()));
         return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
-                .body(TripResponse.of(result.trip()));
+                .body(TripResponse.of(result.trip(), stopNumbers.offset(result.trip().id())));
     }
 }

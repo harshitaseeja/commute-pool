@@ -1,13 +1,18 @@
 package io.github.harshitaseeja.commutepool.app.adapter.in.web;
 
 import io.github.harshitaseeja.commutepool.application.BookingIdInUseException;
+import io.github.harshitaseeja.commutepool.application.NotYourBookingException;
 import io.github.harshitaseeja.commutepool.application.PickupPassedException;
 import io.github.harshitaseeja.commutepool.application.SearchTooSlowException;
 import io.github.harshitaseeja.commutepool.application.TripBusyException;
 import io.github.harshitaseeja.commutepool.application.TripIdInUseException;
 import io.github.harshitaseeja.commutepool.application.TripNotFoundException;
+import io.github.harshitaseeja.commutepool.trip.BookingNotFoundException;
 import io.github.harshitaseeja.commutepool.trip.NoSeatsLeftException;
+import io.github.harshitaseeja.commutepool.trip.NotTheDriverException;
 import io.github.harshitaseeja.commutepool.trip.RiderAlreadyBookedException;
+import io.github.harshitaseeja.commutepool.trip.TripRuleException;
+import io.github.harshitaseeja.commutepool.trip.WrongPinException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -45,6 +50,33 @@ class ApiErrors extends ResponseEntityExceptionHandler {
     @ExceptionHandler
     ProblemDetail alreadyBooked(RiderAlreadyBookedException e) {
         return problem(HttpStatus.CONFLICT, "Already booked", e.getMessage());
+    }
+
+    /**
+     * Another rider's booking looks exactly like no booking: a 403 would tell a stranger which
+     * booking ids exist (review of M2).
+     */
+    @ExceptionHandler({BookingNotFoundException.class, NotYourBookingException.class})
+    ProblemDetail bookingNotFound(RuntimeException e) {
+        return problem(HttpStatus.NOT_FOUND, "Booking not found", "No such booking for this rider.");
+    }
+
+    /** A driver-only action by someone else. */
+    @ExceptionHandler
+    ProblemDetail notTheDriver(NotTheDriverException e) {
+        return problem(HttpStatus.FORBIDDEN, "Not your trip", e.getMessage());
+    }
+
+    /** Well formed, but the trip's state doesn't allow it now: not started, grace not over… */
+    @ExceptionHandler
+    ProblemDetail notNow(TripRuleException e) {
+        return problem(HttpStatus.CONFLICT, "Not allowed now", e.getMessage());
+    }
+
+    /** The driver typed a PIN that isn't the rider's: they can ask again and retype. */
+    @ExceptionHandler
+    ProblemDetail wrongPin(WrongPinException e) {
+        return problem(HttpStatus.UNPROCESSABLE_CONTENT, "Wrong PIN", e.getMessage());
     }
 
     @ExceptionHandler

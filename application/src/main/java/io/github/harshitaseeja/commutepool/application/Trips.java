@@ -1,6 +1,7 @@
 package io.github.harshitaseeja.commutepool.application;
 
 import io.github.harshitaseeja.commutepool.trip.Booking;
+import io.github.harshitaseeja.commutepool.trip.BookingId;
 import io.github.harshitaseeja.commutepool.trip.Trip;
 import io.github.harshitaseeja.commutepool.trip.TripId;
 
@@ -60,4 +61,26 @@ public interface Trips {
      * @throws BookingIdInUseException if a booking with that id already exists, on any trip
      */
     void addBooking(TripId tripId, Booking booking);
+
+    /**
+     * Records that the driver pressed Start: from now on search filters and ETAs use
+     * {@code startedAt} as the expected departure (framing §8.1).
+     */
+    void markStarted(TripId tripId, Instant startedAt);
+
+    /** Stores a booking's new status and driver arrival, after the trip changed them. */
+    void updateBooking(TripId tripId, Booking booking);
+
+    /**
+     * One booking, when its trip departs (as published), and when it started (null if not yet):
+     * all a rider's live view needs to open.
+     */
+    record BookingOnTrip(Booking booking, Instant departure, Instant startedAt) {
+    }
+
+    /**
+     * One booking of a trip, without loading the trip: opening a rider's live stream must stay
+     * cheap even when thousands reconnect at once (experiment 004).
+     */
+    Optional<BookingOnTrip> findBooking(TripId tripId, BookingId bookingId);
 }

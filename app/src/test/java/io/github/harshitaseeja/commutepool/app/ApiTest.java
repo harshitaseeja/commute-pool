@@ -18,6 +18,7 @@ import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -38,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Import(PostgresContainer.class)
 class ApiTest {
 
+    private static final UUID DRIVER = UUID.randomUUID();
     private static final Instant DEPARTURE = Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
 
     @Autowired
@@ -51,13 +53,29 @@ class ApiTest {
 
     private static String tripJson(int seats) {
         return """
-                {"departure": "%s", "seats": %d,
+                {"driverId": "%s", "departure": "%s", "seats": %d,
                  "route": [{"lat": 12.95, "lon": 77.60, "seconds": 0}, {"lat": 12.95, "lon": 77.70, "seconds": 1084}]}
-                """.formatted(DEPARTURE, seats);
+                """.formatted(DRIVER, DEPARTURE, seats);
     }
 
+    /** Each published trip's stop-number offset, as its driver is told (StopNumbers). */
+    private final Map<UUID, Integer> stopNumberOffsets = new HashMap<>();
+
     private MvcTestResult publish(UUID tripId, String json) {
-        return mvc.put().uri("/trips/{id}", tripId).contentType(MediaType.APPLICATION_JSON).content(json).exchange();
+        MvcTestResult result = mvc.put().uri("/trips/{id}", tripId).contentType(MediaType.APPLICATION_JSON).content(json)
+                .exchange();
+        if (result.getResponse().getStatus() / 100 == 2) {
+            stopNumberOffsets.put(tripId, JsonPath.read(responseBody(result), "$.stopNumberOffset"));
+        }
+        return result;
+    }
+
+    private static String responseBody(MvcTestResult result) {
+        try {
+            return result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        } catch (UnsupportedEncodingException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private MvcTestResult search() {
@@ -66,7 +84,17 @@ class ApiTest {
                 DEPARTURE.plusSeconds(120)).exchange();
     }
 
+    /**
+     * Books route points {@code pickup..drop} by their stop numbers. A trip this test never
+     * published gets numbers above any offset, so the API looks the trip up (and finds nothing).
+     */
     private MvcTestResult book(UUID tripId, UUID bookingId, UUID riderId, int pickup, int drop) {
+        int offset = stopNumberOffsets.getOrDefault(tripId, 1_000_000);
+        return bookStops(tripId, bookingId, riderId, offset + pickup, offset + drop);
+    }
+
+    /** Books by stop numbers as search shows them. */
+    private MvcTestResult bookStops(UUID tripId, UUID bookingId, UUID riderId, int pickup, int drop) {
         return mvc.put().uri("/trips/{t}/bookings/{b}", tripId, bookingId).contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {"riderId": "%s", "pickupIndex": %d, "dropIndex": %d, "seats": 1}""".formatted(riderId, pickup, drop))
@@ -94,14 +122,14 @@ class ApiTest {
 
         UUID bookingId = UUID.randomUUID();
         UUID rider = UUID.randomUUID();
-        assertThat(book(tripId, bookingId, rider, pickup, drop)).hasStatus(HttpStatus.CREATED)
+        assertThat(bookStops(tripId, bookingId, rider, pickup, drop)).hasStatus(HttpStatus.CREATED)
                 .bodyJson().extractingPath("$.status").isEqualTo("CONFIRMED");
 
         // The same request again (a retry after a timeout): the same booking, not a second one.
-        assertThat(book(tripId, bookingId, rider, pickup, drop)).hasStatus(HttpStatus.OK);
+        assertThat(bookStops(tripId, bookingId, rider, pickup, drop)).hasStatus(HttpStatus.OK);
 
         // The only seat is taken over that stretch now.
-        assertThat(book(tripId, UUID.randomUUID(), UUID.randomUUID(), pickup, drop))
+        assertThat(bookStops(tripId, UUID.randomUUID(), UUID.randomUUID(), pickup, drop))
                 .hasStatus(HttpStatus.CONFLICT).bodyJson().extractingPath("$.title").isEqualTo("No seats left");
         assertThat(search()).bodyJson().extractingPath("$.offers[?(@.tripId == '%s')]".formatted(tripId))
                 .asArray().isEmpty();

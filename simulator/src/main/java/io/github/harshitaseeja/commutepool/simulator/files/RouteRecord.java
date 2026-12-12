@@ -5,6 +5,7 @@ import io.github.harshitaseeja.commutepool.simulator.routing.TimedPoint;
 import io.github.harshitaseeja.commutepool.simulator.sampling.Direction;
 import io.github.harshitaseeja.commutepool.simulator.sampling.PlannedTrip;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.UUID;
@@ -15,22 +16,27 @@ import java.util.UUID;
  * per-day id from both, so one file serves every simulated "tomorrow".
  */
 public record RouteRecord(UUID id, String home, String hub, Direction direction, LocalTime departure, int seats,
-                          List<Vertex> route) {
+                          List<Vertex> route, UUID driverId) {
 
     /** A vertex, written as a compact {@code [lat, lon, seconds]} array. */
     @JsonFormat(shape = JsonFormat.Shape.ARRAY)
     public record Vertex(double lat, double lon, double seconds) {
     }
 
+    /** Routes files written before M2 have no driver: each such trip gets a driver of its own. */
     public RouteRecord {
         route = List.copyOf(route);
+        if (driverId == null) {
+            driverId = UUID.nameUUIDFromBytes(("driver-of:" + id).getBytes(StandardCharsets.UTF_8));
+        }
     }
 
     public static RouteRecord of(PlannedTrip trip, List<TimedPoint> points) {
         List<Vertex> route = points.stream()
                 .map(p -> new Vertex(round(p.lat(), 6), round(p.lon(), 6), round(p.seconds(), 1)))
                 .toList();
-        return new RouteRecord(trip.id(), trip.home(), trip.hub(), trip.direction(), trip.departure(), trip.seats(), route);
+        return new RouteRecord(trip.id(), trip.home(), trip.hub(), trip.direction(), trip.departure(), trip.seats(), route,
+                trip.driverId());
     }
 
     /** Free-flow seconds for the whole route. */

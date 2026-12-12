@@ -5,6 +5,8 @@ import io.github.harshitaseeja.commutepool.geo.Distance;
 import io.github.harshitaseeja.commutepool.geo.GeoPoint;
 import io.github.harshitaseeja.commutepool.trip.Route;
 import io.github.harshitaseeja.commutepool.trip.RoutePoint;
+import io.github.harshitaseeja.commutepool.trip.Booking;
+import io.github.harshitaseeja.commutepool.trip.BookingId;
 import io.github.harshitaseeja.commutepool.trip.StopPolicy;
 import io.github.harshitaseeja.commutepool.trip.Trip;
 import io.github.harshitaseeja.commutepool.trip.TripId;
@@ -45,7 +47,7 @@ public final class TestTrips {
     }
 
     public static Trip trip(int seats, Route route) {
-        return Trip.publish(TestIds.tripId(), route, DEPARTURE, seats);
+        return Trip.publish(TestIds.tripId(), TestIds.driverId(), route, DEPARTURE, seats);
     }
 
     public static Trip trip(int seats, GeoPoint... points) {
@@ -72,5 +74,18 @@ public final class TestTrips {
     /** The first point at or east of {@code lon}. */
     public static RoutePoint firstPointEastOf(Route route, double lon) {
         return route.points().stream().filter(p -> p.point().lon() >= lon).findFirst().orElseThrow();
+    }
+
+    /**
+     * Marks a booking a no-show the way a driver must: start the trip at its departure if it
+     * hasn't started, arrive at the pickup, wait out the grace period, mark.
+     */
+    public static void markNoShow(Trip trip, BookingId id) {
+        trip.start(trip.driverId(), trip.departure());
+        Booking booking = trip.bookings().stream().filter(b -> b.id().equals(id)).findFirst().orElseThrow();
+        GeoPoint pickup = trip.route().position(booking.interval().fromIndex());
+        Instant arrived = trip.expectedDeparture();
+        trip.driverArrived(id, trip.driverId(), pickup, arrived);
+        trip.markNoShow(id, trip.driverId(), pickup, arrived, arrived.plus(Trip.NO_SHOW_GRACE));
     }
 }

@@ -13,6 +13,10 @@ spring:
       data-source-properties:
         # No single query may run longer than this (the naive search scan included).
         options: "-c statement_timeout=5000"
+  data:
+    redis:
+      # Only used with commute-pool.live.transport=redis.
+      url: ${REDIS_URL:redis://localhost:6389}
   # Java 21+ virtual threads: one cheap thread per request instead of a small fixed pool.
   threads:
     virtual:
@@ -20,6 +24,13 @@ spring:
 
 server:
   port: ${PORT:8081}
+  tomcat:
+    # Each rider watching a live trip holds one connection (server-sent events). Tomcat's default
+    # of 8192 is below a Tier B peak on one server; virtual threads make idle ones cheap (ADR-0010).
+    max-connections: ${MAX_CONNECTIONS:20000}
+    # Connections waiting to be accepted. At the default (100) a burst of drivers' phones
+    # connecting at once is refused (experiment 004); the OS caps it too (somaxconn).
+    accept-count: ${ACCEPT_COUNT:1000}
   # Never expose stack traces beyond what our handler puts in a problem response.
   error:
     include-stacktrace: never
@@ -36,5 +47,16 @@ commute-pool:
     # One search gives up (503, retry) after this long, checked between batches (ADR-0008): no
     # working on for a rider who has stopped waiting. Each query is also capped at 5 s.
     budget: ${SEARCH_BUDGET:2s}
+  # Secret behind the stop numbers shown instead of route indices (StopNumbers). Set it in
+  # production; changing it changes every trip's numbers, so in-flight searches can't book.
+  stop-number-secret: ${STOP_NUMBER_SECRET:dev-only-stop-number-secret}
+  live:
+    # memory: one server holds positions and fans out itself. redis: several servers share them (ADR-0010).
+    transport: ${LIVE_TRANSPORT:memory}
+    # A trip that stops reporting for this long is forgotten: no location history (framing §8.3).
+    position-ttl: ${LIVE_POSITION_TTL:30m}
+    # Started trips kept in memory per server; a Tier B peak has a few thousand at once.
+    registry-capacity: ${LIVE_REGISTRY_CAPACITY:20000}
+    reminder-every: ${LIVE_REMINDER_EVERY:1m}
   # How much longer than the straight line a walk is, until a foot-routing adapter exists (framing §11).
   walking-detour-factor: 1.3

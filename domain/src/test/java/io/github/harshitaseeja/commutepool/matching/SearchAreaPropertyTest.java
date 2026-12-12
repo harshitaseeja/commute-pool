@@ -82,7 +82,7 @@ class SearchAreaPropertyTest {
     Arbitrary<Trip> trips() {
         Trip fullFromTheMiddle = TestTrips.eastbound(2);
         int middle = fullFromTheMiddle.route().lastIndex() / 2;
-        fullFromTheMiddle.book(TestIds.bookingId(), TestIds.riderId(), new SeatInterval(middle, middle + 60), 2, NOW);
+        fullFromTheMiddle.book(TestIds.bookingId(), TestIds.riderId(), new SeatInterval(middle, middle + 60), 2, TestIds.pin(), NOW);
         Trip zigzag = TestTrips.trip(3, TestTrips.WEST_END, new GeoPoint(12.958, 77.63), new GeoPoint(12.944, 77.66),
                 new GeoPoint(12.956, 77.68), TestTrips.EAST_END);
         return Arbitraries.of(TestTrips.eastbound(1), TestTrips.eastbound(3), fullFromTheMiddle, zigzag);

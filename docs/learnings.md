@@ -268,3 +268,47 @@ H3 cells, and missed that most of the cost was moving bytes, not finding trips.
 A route point is 33 bytes of data. As a `RoutePoint` plus a `GeoPoint` it cost ~80 bytes: two
 object headers, references, padding. Five primitive arrays brought a cached route from 44 KB to
 17 KB, which is what let the whole morning fit in memory.
+
+## Throwaway data doesn't belong in the system of record
+A live position is useful for ten seconds and must not be kept at all (framing §8.3). Writing
+3,000 a second to Postgres would put load on the database search already strains, and leave a
+history we'd then have to delete. Gojek moved driver pings out of Postgres for this reason: every
+write re-indexed. We keep the latest fix per trip in memory or Redis with a TTL. A report never
+reaches Postgres, and the server used half a core at 3,000/s (experiment 004).
+
+## State goes in the database, events only announce it
+Start, boarding and no-show change who sits where, so they go through the `Trip` aggregate under
+the row lock and are stored. The live events that tell riders about them can be lost (Redis
+pub/sub is at most once) without harm: a rider who reconnects reads the current state. Only
+positions, which the next report replaces, travel as events alone.
+
+## Never let a slow reader slow the writer
+One rider on a bad connection must not delay the driver's report or the other riders. Each SSE
+stream has its own virtual thread, and the feed only drops the event into a "latest wins" slot
+and wakes that thread. A rider who falls behind skips to where the car is now, which is what
+they want anyway. Redis would otherwise build up a per-server output buffer and, past its limit,
+disconnect every trip on that server.
+
+## A privacy zone is only as good as what leaks inside it
+The first version showed a countdown that ticked down as the car moved inside the zone. That is
+the in-zone distance, the main input of the attack that beat 85% of Strava's zones. Now the
+countdown runs from the schedule, and the zone's centre is offset and kept per driver, so many
+trips can't be averaged. One leak remains and is written down: the time from Start to the car
+appearing at the edge.
+
+## A reconnect storm is a load test you forgot to run
+6,000 riders opened their streams in the same second, and 977 got 503: each open loaded the whole
+trip with its route, only to check whose booking it was. That is also what a server restart looks
+like, since every browser reconnects at once. Opening a stream now reads one booking row.
+
+## The load generator is part of the system under test
+On one laptop, the generator's 6,000 streams and 6,000 driver threads share the CPU with the API.
+They are probably most of the p99 (158 ms, against a p50 of 5 ms). The first runs also failed at
+TCP connect: the generator opened 6,000 connections in 2 s, and the listen queue overflowed.
+Ramping drivers in over 20 s, as real trips start across a morning, fixed it. A test that starts
+everyone at once tests the startup burst, not the steady state.
+
+## Adding a generated column rewrites the table
+`expected_departure` is a stored generated column, so adding it rewrote all 97k trips while
+holding the table's lock for 66 s. On a live system that is an outage. The usual way: add a
+plain nullable column, backfill in batches, then `CREATE INDEX CONCURRENTLY`.

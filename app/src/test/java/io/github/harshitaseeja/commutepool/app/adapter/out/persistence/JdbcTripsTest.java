@@ -1,5 +1,8 @@
 package io.github.harshitaseeja.commutepool.app.adapter.out.persistence;
 
+import io.github.harshitaseeja.commutepool.trip.BookingStatus;
+import io.github.harshitaseeja.commutepool.driver.DriverId;
+import io.github.harshitaseeja.commutepool.trip.TripPin;
 import io.github.harshitaseeja.commutepool.app.PostgresContainer;
 import io.github.harshitaseeja.commutepool.application.BookingIdInUseException;
 import io.github.harshitaseeja.commutepool.application.Transactions;
@@ -71,7 +74,7 @@ class JdbcTripsTest {
     private static Trip trip(Instant departure, int seats) {
         Route route = Route.densify(List.of(new Vertex(ROUTE_START, 0), new Vertex(ROUTE_END, 400)), 50,
                 p -> p.lon() < 77.62);
-        return Trip.publish(new TripId(UUID.randomUUID()), route, departure, seats);
+        return Trip.publish(new TripId(UUID.randomUUID()), new DriverId(UUID.randomUUID()), route, departure, seats);
     }
 
     private static BookingId bookingId() {
@@ -85,7 +88,7 @@ class JdbcTripsTest {
     @Test
     void tripComesBackExactlyAsSaved() {
         Trip trip = trip(departure(1), 3);
-        Booking kept = trip.book(bookingId(), riderId(), new SeatInterval(0, 5), 2, NOW);
+        Booking kept = trip.book(bookingId(), riderId(), new SeatInterval(0, 5), 2, new TripPin("1234"), NOW);
         assertThat(trips.addIfAbsent(trip)).isTrue();
 
         Trip loaded = trips.findById(trip.id(), NOW).orElseThrow();
@@ -105,7 +108,7 @@ class JdbcTripsTest {
     void addingATripWhoseIdIsTakenWritesNothing() {
         Trip first = trip(departure(2), 3);
         trips.addIfAbsent(first);
-        Trip sameId = Trip.publish(first.id(), first.route(), departure(3), 1);
+        Trip sameId = Trip.publish(first.id(), new DriverId(UUID.randomUUID()), first.route(), departure(3), 1);
 
         assertThat(trips.addIfAbsent(sameId)).isFalse();
         assertThat(trips.findById(first.id(), NOW).orElseThrow().seatCapacity()).isEqualTo(3);
@@ -115,9 +118,9 @@ class JdbcTripsTest {
     void bookingsAddedLaterAreLoadedInOrder() {
         Trip trip = trip(departure(4), 3);
         trips.addIfAbsent(trip);
-        Booking a = trip.book(bookingId(), riderId(), new SeatInterval(0, 5), 1, NOW);
+        Booking a = trip.book(bookingId(), riderId(), new SeatInterval(0, 5), 1, new TripPin("1234"), NOW);
         trips.addBooking(trip.id(), a);
-        Booking b = trip.book(bookingId(), riderId(), new SeatInterval(2, 6), 1, NOW);
+        Booking b = trip.book(bookingId(), riderId(), new SeatInterval(2, 6), 1, new TripPin("1234"), NOW);
         trips.addBooking(trip.id(), b);
 
         assertThat(trips.findById(trip.id(), NOW).orElseThrow().bookings()).containsExactly(a, b);
@@ -130,8 +133,8 @@ class JdbcTripsTest {
         trips.addIfAbsent(one);
         trips.addIfAbsent(other);
         BookingId shared = bookingId();
-        trips.addBooking(one.id(), one.book(shared, riderId(), new SeatInterval(0, 5), 1, NOW));
-        Booking clash = other.book(shared, riderId(), new SeatInterval(0, 5), 1, NOW);
+        trips.addBooking(one.id(), one.book(shared, riderId(), new SeatInterval(0, 5), 1, new TripPin("1234"), NOW));
+        Booking clash = other.book(shared, riderId(), new SeatInterval(0, 5), 1, new TripPin("1234"), NOW);
 
         assertThatThrownBy(() -> trips.addBooking(other.id(), clash)).isInstanceOf(BookingIdInUseException.class);
         assertThat(trips.findById(other.id(), NOW).orElseThrow().bookings()).isEmpty();
@@ -155,7 +158,7 @@ class JdbcTripsTest {
     void findAllLoadsTripsWithTheirBookingsAndLeavesOutUnknownIds() {
         Trip booked = trip(departure(15), 2);
         Trip empty = trip(departure(15), 2);
-        booked.book(bookingId(), riderId(), new SeatInterval(1, 4), 1, NOW);
+        booked.book(bookingId(), riderId(), new SeatInterval(1, 4), 1, new TripPin("1234"), NOW);
         trips.addIfAbsent(booked);
         trips.addIfAbsent(empty);
 
@@ -219,7 +222,7 @@ class JdbcTripsTest {
             wiggles.add(new Vertex(new GeoPoint(12.95 + (i % 2) * 0.0002, 77.60 + i * 0.00046), i * 5));
         }
         Instant when = departure(18);
-        Trip trip = Trip.publish(new TripId(UUID.randomUUID()), Route.densify(wiggles, 50, p -> true), when, 2);
+        Trip trip = Trip.publish(new TripId(UUID.randomUUID()), new DriverId(UUID.randomUUID()), Route.densify(wiggles, 50, p -> true), when, 2);
         trips.addIfAbsent(trip);
         GeoPoint beyondACorner = new GeoPoint(12.9502 + 0.003, 77.60 + 51 * 0.00046); // ~330 m north of corner 51
         GeoPoint farEast = new GeoPoint(12.95, 77.876);                                // ~25 km east of the end
@@ -298,7 +301,7 @@ class JdbcTripsTest {
         for (int i = 0; i <= 100; i++) {
             zigzag.add(new Vertex(new GeoPoint(12.95 + (i % 2) * 0.00036, 77.60 + i * 0.00046), i * 5));
         }
-        Trip trip = Trip.publish(new TripId(UUID.randomUUID()), Route.densify(zigzag, 50, p -> true), departure(13), 2);
+        Trip trip = Trip.publish(new TripId(UUID.randomUUID()), new DriverId(UUID.randomUUID()), Route.densify(zigzag, 50, p -> true), departure(13), 2);
         trips.addIfAbsent(trip);
 
         var stored = jdbc.sql("""
@@ -325,8 +328,8 @@ class JdbcTripsTest {
         trips.addIfAbsent(trip);
         // Two riders on one seat, written behind the aggregate's back.
         for (int i = 0; i < 2; i++) {
-            jdbc.sql("insert into booking (id, trip_id, rider_id, from_index, to_index, seats, status)"
-                            + " values (?, ?, ?, 0, 5, 1, 'CONFIRMED')")
+            jdbc.sql("insert into booking (id, trip_id, rider_id, from_index, to_index, seats, status, pin)"
+                            + " values (?, ?, ?, 0, 5, 1, 'CONFIRMED', '1234')")
                     .params(UUID.randomUUID(), trip.id().value(), UUID.randomUUID()).update();
         }
 
@@ -339,8 +342,8 @@ class JdbcTripsTest {
         Trip trip = trip(departure(10), 3);
         trips.addIfAbsent(trip);
         UUID rider = UUID.randomUUID();
-        String insert = "insert into booking (id, trip_id, rider_id, from_index, to_index, seats, status)"
-                + " values (?, ?, ?, 0, 5, 1, ?)";
+        String insert = "insert into booking (id, trip_id, rider_id, from_index, to_index, seats, status, pin)"
+                + " values (?, ?, ?, 0, 5, 1, ?, '1234')";
         jdbc.sql(insert).params(UUID.randomUUID(), trip.id().value(), rider, "NO_SHOW").update();
         jdbc.sql(insert).params(UUID.randomUUID(), trip.id().value(), rider, "CONFIRMED").update();
 
@@ -391,5 +394,58 @@ class JdbcTripsTest {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    @Test
+    void aStartedTripIsSearchedByItsStartTime() {
+        Instant published = departure(20);
+        Trip trip = trip(published, 2);
+        trips.addIfAbsent(trip);
+        Instant startedLate = published.plus(Duration.ofMinutes(25));
+
+        trips.markStarted(trip.id(), startedLate);
+
+        assertThat(trips.findById(trip.id(), NOW).orElseThrow().startedAt()).contains(startedLate);
+        assertThat(trips.candidates(onTheRoute(published, published.plus(Duration.ofMinutes(10)))))
+                .as("not yet left at the end of this window").isEmpty();
+        assertThat(trips.candidates(onTheRoute(published, startedLate))).extracting(TripCandidate::tripId)
+                .containsExactly(trip.id());
+    }
+
+    @Test
+    void aTripStartsOnce() {
+        Trip trip = trip(departure(21), 2);
+        trips.addIfAbsent(trip);
+        trips.markStarted(trip.id(), departure(21));
+
+        assertThatThrownBy(() -> trips.markStarted(trip.id(), departure(21).plusSeconds(5)))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void pinStatusAndArrivalComeBackAsSaved() {
+        Trip trip = trip(departure(22), 2);
+        Booking booked = trip.book(bookingId(), riderId(), new SeatInterval(0, 5), 1, new TripPin("0042"), NOW);
+        trips.addIfAbsent(trip);
+        Instant arrived = departure(22).plusSeconds(90).truncatedTo(ChronoUnit.MICROS);
+        Booking boarded = Booking.restore(booked.id(), booked.riderId(), booked.interval(), 1, booked.pin(),
+                BookingStatus.BOARDED, arrived, 0);
+
+        trips.updateBooking(trip.id(), boarded);
+
+        Booking loaded = trips.findById(trip.id(), NOW).orElseThrow().bookings().getFirst();
+        assertThat(loaded.pin()).isEqualTo(new TripPin("0042"));
+        assertThat(loaded.status()).isEqualTo(BookingStatus.BOARDED);
+        assertThat(loaded.driverArrivedAt()).contains(arrived);
+    }
+
+    @Test
+    void updatingABookingOfAnotherTripFails() {
+        Trip trip = trip(departure(23), 2);
+        Booking booked = trip.book(bookingId(), riderId(), new SeatInterval(0, 5), 1, new TripPin("0042"), NOW);
+        trips.addIfAbsent(trip);
+
+        assertThatThrownBy(() -> trips.updateBooking(new TripId(UUID.randomUUID()), booked))
+                .isInstanceOf(IllegalStateException.class);
     }
 }

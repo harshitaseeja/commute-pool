@@ -25,5 +25,20 @@ services:
       timeout: 2s
       retries: 30
 
+  # Live positions and fan-out between API servers (ADR-0010), only with LIVE_TRANSPORT=redis.
+  # Nothing in it is worth keeping: no snapshots, no append-only file.
+  redis:
+    image: redis:8.4-alpine
+    ports:
+      - "127.0.0.1:6389:6379"
+    cpuset: "3"
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb",
+              "--maxmemory-policy", "volatile-ttl"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
 volumes:
   pgdata-postgis:

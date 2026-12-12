@@ -32,6 +32,7 @@ final class InMemoryTrips implements Trips {
     int bookingWrites;
     TripFilter lastFilter;
     int loads;
+    int findByIdCalls;
 
     InMemoryTrips(FakeTransactions transactions) {
         this.transactions = transactions;
@@ -49,6 +50,7 @@ final class InMemoryTrips implements Trips {
 
     @Override
     public Optional<Trip> findById(TripId id, Instant now) {
+        findByIdCalls++;
         return Optional.ofNullable(stored.get(id)).map(t -> copy(t, t.bookings(), now));
     }
 
@@ -68,8 +70,8 @@ final class InMemoryTrips implements Trips {
     public List<TripCandidate> candidates(TripFilter filter) {
         lastFilter = filter;
         return stored.values().stream()
-                .filter(t -> !t.departure().isAfter(filter.window().latest()))
-                .filter(t -> !t.departure().plusSeconds(slowestDurationSeconds(t)).isBefore(filter.window().earliest()))
+                .filter(t -> !t.expectedDeparture().isAfter(filter.window().latest()))
+                .filter(t -> !t.expectedDeparture().plusSeconds(slowestDurationSeconds(t)).isBefore(filter.window().earliest()))
                 .filter(t -> passesThrough(t, filter.pickupArea()) && passesThrough(t, filter.dropArea()))
                 .map(t -> new TripCandidate(t.id(), closestApproach(t, filter.pickupArea().centre()),
                         closestApproach(t, filter.dropArea().centre()), t.route().lengthMeters()))
@@ -98,6 +100,27 @@ final class InMemoryTrips implements Trips {
         stored.put(tripId, copy(trip, bookings, Instant.MIN));
     }
 
+    @Override
+    public void markStarted(TripId tripId, Instant startedAt) {
+        Trip trip = stored.get(tripId);
+        stored.put(tripId, Trip.restore(new Trip.Stored(trip.id(), trip.driverId(), trip.route(), trip.departure(),
+                trip.seatCapacity(), startedAt, copies(trip.bookings())), Instant.MIN));
+    }
+
+    @Override
+    public void updateBooking(TripId tripId, Booking booking) {
+        Trip trip = stored.get(tripId);
+        List<Booking> bookings = trip.bookings().stream().map(b -> b.id().equals(booking.id()) ? booking : b).toList();
+        stored.put(tripId, copy(trip, bookings, Instant.MIN));
+        bookingWrites++;
+    }
+
+    @Override
+    public Optional<BookingOnTrip> findBooking(TripId tripId, BookingId bookingId) {
+        return findById(tripId, Instant.MIN).flatMap(t -> t.bookings().stream().filter(b -> b.id().equals(bookingId))
+                .findFirst().map(b -> new BookingOnTrip(b, t.departure(), t.startedAt().orElse(null))));
+    }
+
     private static boolean passesThrough(Trip t, Circle area) {
         return t.route().geometry().stream().anyMatch(area::contains);
     }
@@ -107,10 +130,16 @@ final class InMemoryTrips implements Trips {
     }
 
     private static Trip copy(Trip t, List<Booking> bookings, Instant now) {
+        return Trip.restore(new Trip.Stored(t.id(), t.driverId(), t.route(), t.departure(), t.seatCapacity(),
+                t.startedAt().orElse(null), copies(bookings)), now);
+    }
+
+    private static List<Booking> copies(List<Booking> bookings) {
         List<Booking> copies = new ArrayList<>();
         for (Booking b : bookings) {
-            copies.add(Booking.restore(b.id(), b.riderId(), b.interval(), b.seats(), b.status()));
+            copies.add(Booking.restore(b.id(), b.riderId(), b.interval(), b.seats(), b.pin(), b.status(),
+                    b.driverArrivedAt().orElse(null), b.pinFailures()));
         }
-        return Trip.restore(t.id(), t.route(), t.departure(), t.seatCapacity(), copies, now);
+        return copies;
     }
 }

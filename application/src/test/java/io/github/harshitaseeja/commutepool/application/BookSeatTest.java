@@ -11,6 +11,7 @@ import io.github.harshitaseeja.commutepool.trip.TripId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.SplittableRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -27,13 +28,13 @@ class BookSeatTest {
 
     private final FakeTransactions transactions = new FakeTransactions();
     private final InMemoryTrips trips = new InMemoryTrips(transactions);
-    private final BookSeat bookSeat = new BookSeat(trips, transactions, TrafficModel.EMPTY_ROADS, CLOCK);
+    private final BookSeat bookSeat = new BookSeat(trips, transactions, TrafficModel.EMPTY_ROADS, new SplittableRandom(1), CLOCK);
     private final TripId tripId = Fixtures.tripId();
 
     @BeforeEach
     void oneSeatTrip() {
         new PublishTrip(trips, transactions, StopPolicy.ANYWHERE, ServiceArea.BENGALURU, CLOCK)
-                .publish(new PublishTrip.Command(tripId, EASTBOUND, DEPARTURE, 1));
+                .publish(new PublishTrip.Command(tripId, Fixtures.DRIVER, EASTBOUND, DEPARTURE, 1));
         trips.bookingWrites = 0;
     }
 
@@ -55,16 +56,18 @@ class BookSeatTest {
 
         assertThat(result.created()).isTrue();
         assertThat(trips.findById(tripId, NOW).orElseThrow().bookings()).containsExactly(result.booking());
+        assertThat(result.booking().pin().digits()).hasSize(4);
     }
 
     @Test
     void retryReturnsTheSameBookingWithoutSavingAgain() {
         BookSeat.Command command = command(tripId, bookingId(), riderId());
-        bookSeat.book(command);
+        BookSeat.Result first = bookSeat.book(command);
 
         BookSeat.Result retry = bookSeat.book(command);
 
         assertThat(retry.created()).isFalse();
+        assertThat(retry.booking().pin()).as("same PIN").isEqualTo(first.booking().pin());
         assertThat(trips.bookingWrites).isEqualTo(1);
     }
 
@@ -81,7 +84,7 @@ class BookSeatTest {
     void bookingIdAlreadyUsedOnAnotherTripIsRefused() {
         TripId other = Fixtures.tripId();
         new PublishTrip(trips, transactions, StopPolicy.ANYWHERE, ServiceArea.BENGALURU, CLOCK)
-                .publish(new PublishTrip.Command(other, EASTBOUND, DEPARTURE, 1));
+                .publish(new PublishTrip.Command(other, Fixtures.DRIVER, EASTBOUND, DEPARTURE, 1));
         BookingId shared = bookingId();
         bookSeat.book(command(tripId, shared, riderId()));
 
@@ -93,7 +96,7 @@ class BookSeatTest {
     void driverAlreadyPastThePickupCannotBeBooked() {
         // Point 40 is ~2 km along, reached ~200 s after the 03:00 departure.
         Instant afterThat = DEPARTURE.plusSeconds(201);
-        BookSeat late = new BookSeat(trips, transactions, TrafficModel.EMPTY_ROADS,
+        BookSeat late = new BookSeat(trips, transactions, TrafficModel.EMPTY_ROADS, new SplittableRandom(1),
                 Clock.fixed(afterThat, ZoneOffset.UTC));
 
         assertThatThrownBy(() -> late.book(command(tripId, bookingId(), riderId())))
@@ -103,7 +106,7 @@ class BookSeatTest {
     @Test
     void trafficCanKeepThePickupBookableForLonger() {
         Instant afterThat = DEPARTURE.plusSeconds(201);
-        BookSeat inTraffic = new BookSeat(trips, transactions, departure -> 2.0, Clock.fixed(afterThat, ZoneOffset.UTC));
+        BookSeat inTraffic = new BookSeat(trips, transactions, departure -> 2.0, new SplittableRandom(1), Clock.fixed(afterThat, ZoneOffset.UTC));
 
         assertThat(inTraffic.book(command(tripId, bookingId(), riderId())).created()).isTrue();
     }

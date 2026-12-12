@@ -6,6 +6,7 @@ import io.github.harshitaseeja.commutepool.matching.Offer;
 import io.github.harshitaseeja.commutepool.matching.RideQuery;
 import io.github.harshitaseeja.commutepool.matching.SearchSettings;
 import io.github.harshitaseeja.commutepool.trip.RoutePoint;
+import io.github.harshitaseeja.commutepool.trip.TripId;
 import org.springframework.resilience.annotation.ConcurrencyLimit;
 import org.springframework.resilience.annotation.ConcurrencyLimit.ThrottlePolicy;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,18 +30,22 @@ import java.util.UUID;
 @RestController
 class RideSearchController {
 
-    /** A pickup or drop: the route point index to book with, where it is, and when the driver is due. */
+    /**
+     * A pickup or drop: the stop number to book with (not the route index: {@link StopNumbers}),
+     * where it is, and when the driver is due.
+     */
     record Stop(int index, double lat, double lon, Instant eta) {
-        static Stop of(RoutePoint p, Instant eta) {
-            return new Stop(p.index(), p.point().lat(), p.point().lon(), eta);
+        static Stop of(StopNumbers numbers, TripId trip, RoutePoint p, Instant eta) {
+            return new Stop(numbers.toPublic(trip, p.index()), p.point().lat(), p.point().lon(), eta);
         }
     }
 
     /** One result card: match %, km left and walk metres side by side (framing §6.2). */
     record OfferResponse(UUID tripId, Stop pickup, Stop drop, int walkMeters, int walkMinutes, int matchPercent,
                          double kmLeft, double score) {
-        static OfferResponse of(Offer o) {
-            return new OfferResponse(o.tripId().value(), Stop.of(o.pickup(), o.pickupEta()), Stop.of(o.drop(), o.dropEta()),
+        static OfferResponse of(StopNumbers numbers, Offer o) {
+            return new OfferResponse(o.tripId().value(), Stop.of(numbers, o.tripId(), o.pickup(), o.pickupEta()),
+                    Stop.of(numbers, o.tripId(), o.drop(), o.dropEta()),
                     (int) Math.round(o.walk().meters()), (int) Math.ceil(o.walk().duration().toSeconds() / 60.0),
                     (int) Math.round(o.matchFraction() * 100), Math.round(o.remainingMeters() / 100.0) / 10.0,
                     o.rankScore());
@@ -56,9 +61,11 @@ class RideSearchController {
     }
 
     private final SearchRides searchRides;
+    private final StopNumbers stopNumbers;
 
-    RideSearchController(SearchRides searchRides) {
+    RideSearchController(SearchRides searchRides, StopNumbers stopNumbers) {
         this.searchRides = searchRides;
+        this.stopNumbers = stopNumbers;
     }
 
     /**
@@ -81,7 +88,7 @@ class RideSearchController {
         SearchRides.Result result = searchRides.search(query);
         Map<String, Integer> rejections = new TreeMap<>();
         result.rejections().forEach((reason, count) -> rejections.put(reason.name(), count));
-        return new SearchResponse(result.offers().stream().map(OfferResponse::of).toList(),
+        return new SearchResponse(result.offers().stream().map(o -> OfferResponse.of(stopNumbers, o)).toList(),
                 result.tripsConsidered(), result.tripsSkipped(), rejections);
     }
 

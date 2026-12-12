@@ -32,18 +32,25 @@ class BookingController {
         }
     }
 
+    /**
+     * The rider's own view of their booking, with the PIN they tell the driver on boarding. The
+     * indices are stop numbers, as search showed them ({@link StopNumbers}).
+     */
     record BookingResponse(UUID id, UUID tripId, UUID riderId, int pickupIndex, int dropIndex, int seats,
-                           String status) {
-        static BookingResponse of(TripId tripId, Booking b) {
-            return new BookingResponse(b.id().value(), tripId.value(), b.riderId().value(), b.interval().fromIndex(),
-                    b.interval().toIndex(), b.seats(), b.status().name());
+                           String status, String pin) {
+        static BookingResponse of(StopNumbers numbers, TripId tripId, Booking b) {
+            return new BookingResponse(b.id().value(), tripId.value(), b.riderId().value(),
+                    numbers.toPublic(tripId, b.interval().fromIndex()), numbers.toPublic(tripId, b.interval().toIndex()),
+                    b.seats(), b.status().name(), b.pin().digits());
         }
     }
 
     private final BookSeat bookSeat;
+    private final StopNumbers stopNumbers;
 
-    BookingController(BookSeat bookSeat) {
+    BookingController(BookSeat bookSeat, StopNumbers stopNumbers) {
         this.bookSeat = bookSeat;
+        this.stopNumbers = stopNumbers;
     }
 
     @PutMapping("/trips/{tripId}/bookings/{bookingId}")
@@ -51,9 +58,9 @@ class BookingController {
                                          @RequestBody BookingRequest request) {
         TripId trip = new TripId(tripId);
         BookSeat.Result result = bookSeat.book(new BookSeat.Command(trip, new BookingId(bookingId),
-                new RiderId(request.riderId()), new SeatInterval(request.pickupIndex(), request.dropIndex()),
-                request.seats()));
+                new RiderId(request.riderId()), new SeatInterval(stopNumbers.toIndex(trip, request.pickupIndex()),
+                stopNumbers.toIndex(trip, request.dropIndex())), request.seats()));
         return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
-                .body(BookingResponse.of(trip, result.booking()));
+                .body(BookingResponse.of(stopNumbers, trip, result.booking()));
     }
 }

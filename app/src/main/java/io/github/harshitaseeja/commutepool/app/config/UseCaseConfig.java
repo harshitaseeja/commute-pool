@@ -19,6 +19,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 
@@ -82,8 +83,14 @@ public class UseCaseConfig {
         return new SearchRides(trips, matcher, area, budget, clock);
     }
 
+    /** Trip PINs and privacy zones must not be guessable. */
     @Bean
-    BookSeat bookSeat(Trips trips, Transactions transactions, TrafficModel traffic, Clock clock) {
-        return new BookSeat(trips, transactions, traffic, clock);
+    SecureRandom secureRandom() {
+        return new SecureRandom();
+    }
+
+    @Bean
+    BookSeat bookSeat(Trips trips, Transactions transactions, TrafficModel traffic, SecureRandom random, Clock clock) {
+        return new BookSeat(trips, transactions, traffic, random, clock);
     }
 }

@@ -31,4 +31,17 @@ class DistanceTest {
         double d = Distance.meters(new GeoPoint(12.9121, 77.6446), new GeoPoint(13.0475, 77.6200));
         assertThat(d).isBetween(15_000.0, 15_600.0);
     }
+
+    @Test
+    void movedGoesTheRightDistanceAndWay() {
+        GeoPoint from = new GeoPoint(12.95, 77.65);
+
+        GeoPoint north = Distance.moved(from, 0, 500);
+        GeoPoint east = Distance.moved(from, Math.PI / 2, 500);
+
+        assertThat(Distance.meters(from, north)).isCloseTo(500, within(0.5));
+        assertThat(Distance.meters(from, east)).isCloseTo(500, within(0.5));
+        assertThat(north.lat()).isGreaterThan(from.lat());
+        assertThat(east.lon()).isGreaterThan(from.lon());
+    }
 }

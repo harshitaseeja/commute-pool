@@ -15,7 +15,7 @@ class SeatMapTest {
     private static final int POINTS = 11; // indices 0..10
 
     private static Booking booking(int from, int to, int seats, BookingStatus status) {
-        return Booking.restore(TestIds.bookingId(), TestIds.riderId(), new SeatInterval(from, to), seats, status);
+        return Booking.restore(TestIds.bookingId(), TestIds.riderId(), new SeatInterval(from, to), seats, TestIds.pin(), status, null, 0);
     }
 
     private static Booking confirmed(int from, int to, int seats) {

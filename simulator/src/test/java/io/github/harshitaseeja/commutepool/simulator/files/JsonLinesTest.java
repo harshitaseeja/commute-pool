@@ -19,7 +19,7 @@ class JsonLinesTest {
 
     private static RouteRecord record(int n) {
         return new RouteRecord(UUID.nameUUIDFromBytes(("t" + n).getBytes()), "HSR", "Manyata", Direction.MORNING,
-                LocalTime.of(8, n), 3, List.of(new RouteRecord.Vertex(12.95, 77.6, 0), new RouteRecord.Vertex(12.96, 77.61, 90.5)));
+                LocalTime.of(8, n), 3, List.of(new RouteRecord.Vertex(12.95, 77.6, 0), new RouteRecord.Vertex(12.96, 77.61, 90.5)), null);
     }
 
     @Test

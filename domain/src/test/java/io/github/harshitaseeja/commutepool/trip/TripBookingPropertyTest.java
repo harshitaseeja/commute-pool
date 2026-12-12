@@ -32,7 +32,7 @@ class TripBookingPropertyTest {
     @Property
     void acceptsExactlyTheRequestsThatFitAndNeverOversells(@ForAll("steps") List<Step> steps,
                                                            @ForAll @IntRange(min = 1, max = 6) int capacity) {
-        Trip trip = Trip.publish(TestIds.tripId(), ROUTE, TestTrips.DEPARTURE, capacity);
+        Trip trip = Trip.publish(TestIds.tripId(), TestIds.driverId(), ROUTE, TestTrips.DEPARTURE, capacity);
         List<Booking> accepted = new ArrayList<>();
 
         for (Step step : steps) {
@@ -52,13 +52,13 @@ class TripBookingPropertyTest {
 
     private static void markNoShow(Trip trip, List<Booking> accepted, int n) {
         if (n < accepted.size() && accepted.get(n).status() == BookingStatus.CONFIRMED) {
-            trip.markNoShow(accepted.get(n).id(), NOW);
+            TestTrips.markNoShow(trip, accepted.get(n).id());
         }
     }
 
     private static boolean tryBook(Trip trip, Step step) {
         try {
-            trip.book(TestIds.bookingId(), TestIds.riderId(), step.interval(), step.seats(), NOW);
+            trip.book(TestIds.bookingId(), TestIds.riderId(), step.interval(), step.seats(), TestIds.pin(), NOW);
             return true;
         } catch (NoSeatsLeftException e) {
             return false;

@@ -24,7 +24,7 @@ class TripPublisherTest {
 
     private static final RouteRecord TRIP = new RouteRecord(UUID.fromString("00000000-0000-0000-0000-000000000001"),
             "HSR", "Manyata", Direction.MORNING, LocalTime.of(8, 30), 3,
-            List.of(new RouteRecord.Vertex(12.95, 77.6, 0), new RouteRecord.Vertex(12.96, 77.61, 90.5)));
+            List.of(new RouteRecord.Vertex(12.95, 77.6, 0), new RouteRecord.Vertex(12.96, 77.61, 90.5)), null);
     private static final LocalDate DAY = LocalDate.of(2026, 12, 14);
 
     @Test

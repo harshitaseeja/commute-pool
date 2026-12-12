@@ -27,7 +27,7 @@ class PublishTripTest {
     void storesTheTripWithItsRouteDensified() {
         TripId id = Fixtures.tripId();
 
-        PublishTrip.Result result = publishTrip.publish(new PublishTrip.Command(id, EASTBOUND, DEPARTURE, 3));
+        PublishTrip.Result result = publishTrip.publish(new PublishTrip.Command(id, Fixtures.DRIVER, EASTBOUND, DEPARTURE, 3));
 
         assertThat(result.created()).isTrue();
         assertThat(trips.findById(id, NOW)).hasValueSatisfying(t -> {
@@ -39,7 +39,7 @@ class PublishTripTest {
 
     @Test
     void publishingTheSameTripAgainIsARetry() {
-        PublishTrip.Command command = new PublishTrip.Command(Fixtures.tripId(), EASTBOUND, DEPARTURE, 3);
+        PublishTrip.Command command = new PublishTrip.Command(Fixtures.tripId(), Fixtures.DRIVER, EASTBOUND, DEPARTURE, 3);
         publishTrip.publish(command);
 
         assertThat(publishTrip.publish(command).created()).isFalse();
@@ -48,9 +48,9 @@ class PublishTripTest {
     @Test
     void reusingAnIdForADifferentTripIsRefused() {
         TripId id = Fixtures.tripId();
-        publishTrip.publish(new PublishTrip.Command(id, EASTBOUND, DEPARTURE, 3));
+        publishTrip.publish(new PublishTrip.Command(id, Fixtures.DRIVER, EASTBOUND, DEPARTURE, 3));
 
-        assertThatThrownBy(() -> publishTrip.publish(new PublishTrip.Command(id, EASTBOUND, DEPARTURE, 2)))
+        assertThatThrownBy(() -> publishTrip.publish(new PublishTrip.Command(id, Fixtures.DRIVER, EASTBOUND, DEPARTURE, 2)))
                 .isInstanceOf(TripIdInUseException.class);
     }
 
@@ -59,9 +59,9 @@ class PublishTripTest {
         TripId id = Fixtures.tripId();
         Instant precise = DEPARTURE.plusNanos(123_456_789);
 
-        assertThat(publishTrip.publish(new PublishTrip.Command(id, EASTBOUND, precise, 3)).trip().departure())
+        assertThat(publishTrip.publish(new PublishTrip.Command(id, Fixtures.DRIVER, EASTBOUND, precise, 3)).trip().departure())
                 .isEqualTo(DEPARTURE);
-        assertThat(publishTrip.publish(new PublishTrip.Command(id, EASTBOUND, precise, 3)).created()).isFalse();
+        assertThat(publishTrip.publish(new PublishTrip.Command(id, Fixtures.DRIVER, EASTBOUND, precise, 3)).created()).isFalse();
     }
 
     @Test
@@ -69,14 +69,14 @@ class PublishTripTest {
         List<Vertex> slow = List.of(EASTBOUND.getFirst(),
                 new Vertex(EASTBOUND.getLast().point(), PublishTrip.MAX_FREE_FLOW.toSeconds() + 1));
 
-        assertThatThrownBy(() -> publishTrip.publish(new PublishTrip.Command(Fixtures.tripId(), slow, DEPARTURE, 3)))
+        assertThatThrownBy(() -> publishTrip.publish(new PublishTrip.Command(Fixtures.tripId(), Fixtures.DRIVER, slow, DEPARTURE, 3)))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void departureInThePastIsRefused() {
         assertThatThrownBy(() -> publishTrip.publish(
-                new PublishTrip.Command(Fixtures.tripId(), EASTBOUND, NOW.minusSeconds(1), 3)))
+                new PublishTrip.Command(Fixtures.tripId(), Fixtures.DRIVER, EASTBOUND, NOW.minusSeconds(1), 3)))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -85,7 +85,7 @@ class PublishTripTest {
         List<Vertex> toMysuru = List.of(new Vertex(new GeoPoint(12.95, 77.60), 0), new Vertex(new GeoPoint(12.30, 76.64), 6_000));
         TripId id = Fixtures.tripId();
 
-        assertThatThrownBy(() -> publishTrip.publish(new PublishTrip.Command(id, toMysuru, DEPARTURE, 3)))
+        assertThatThrownBy(() -> publishTrip.publish(new PublishTrip.Command(id, Fixtures.DRIVER, toMysuru, DEPARTURE, 3)))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("service area");
         assertThat(trips.findById(id, NOW)).isEmpty();
     }

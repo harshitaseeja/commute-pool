@@ -13,6 +13,9 @@ public enum BookingStatus {
     /** Booked instantly; holds its seats. */
     CONFIRMED(true),
 
+    /** The driver entered the rider's PIN: the rider is in the car (framing §8.4). */
+    BOARDED(true),
+
     /** The rider did not turn up; the driver marked them after the grace period. */
     NO_SHOW(false);
 

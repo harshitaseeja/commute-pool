@@ -50,7 +50,7 @@ class SearchRidesTest {
     private final SearchRides search = new SearchRides(trips, MATCHER, ServiceArea.BENGALURU, BUDGET, CLOCK);
 
     private void publish(List<Vertex> route, Instant departure) {
-        publish.publish(new PublishTrip.Command(Fixtures.tripId(), route, departure, 3));
+        publish.publish(new PublishTrip.Command(Fixtures.tripId(), Fixtures.DRIVER, route, departure, 3));
     }
 
     private static RideQuery query() {
@@ -180,10 +180,10 @@ class SearchRidesTest {
      */
     private RideQuery publishNearbyFullCarsAndFarFreeOnes() {
         for (int i = 0; i < 32; i++) {
-            Trip fullFromHalfway = Trip.publish(Fixtures.tripId(), route(roadNorthBy(i * 0.0001)), DEPARTURE, 3);
+            Trip fullFromHalfway = Trip.publish(Fixtures.tripId(), Fixtures.DRIVER, route(roadNorthBy(i * 0.0001)), DEPARTURE, 3);
             int halfway = fullFromHalfway.route().lastIndex() / 2;
             fullFromHalfway.book(new BookingId(UUID.randomUUID()), new RiderId(UUID.randomUUID()),
-                    new SeatInterval(halfway, fullFromHalfway.route().lastIndex()), 3, NOW);
+                    new SeatInterval(halfway, fullFromHalfway.route().lastIndex()), 3, Fixtures.PIN, NOW);
             trips.addIfAbsent(fullFromHalfway);
         }
         for (int j = 0; j < 24; j++) {
