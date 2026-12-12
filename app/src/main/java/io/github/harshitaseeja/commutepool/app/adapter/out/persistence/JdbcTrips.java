@@ -7,6 +7,7 @@ import io.github.harshitaseeja.commutepool.application.TripCandidate;
 import io.github.harshitaseeja.commutepool.application.TripFilter;
 import io.github.harshitaseeja.commutepool.application.Trips;
 import io.github.harshitaseeja.commutepool.matching.TrafficModel;
+import io.github.harshitaseeja.commutepool.rider.RiderId;
 import io.github.harshitaseeja.commutepool.trip.Booking;
 import io.github.harshitaseeja.commutepool.trip.BookingId;
 import io.github.harshitaseeja.commutepool.trip.Route;
@@ -198,6 +199,34 @@ public final class JdbcTrips implements Trips {
                 .query((rs, n) -> new BookingOnTrip(TripRows.bookingRow(rs, n).booking(),
                         rs.getObject("departure", OffsetDateTime.class).toInstant(), TripRows.nullableInstant(rs, "started_at")))
                 .optional();
+    }
+
+    @Override
+    public int deleteDepartedBefore(Instant cutoff, int limit) {
+        return jdbc.sql("delete from trip where id in (select id from trip where expected_departure < ? limit ?)")
+                .params(toUtc(cutoff), limit)
+                .update();
+    }
+
+    @Override
+    public void delete(TripId tripId) {
+        jdbc.sql("delete from trip where id = ?").param(tripId.value()).update();
+    }
+
+    @Override
+    public int activeBookings(RiderId rider, Instant after) {
+        return jdbc.sql("""
+                        select count(*) from booking b join trip t on t.id = b.trip_id
+                        where b.rider_id = ? and b.status in ('CONFIRMED', 'BOARDED') and t.expected_departure > ?""")
+                .params(rider.value(), toUtc(after))
+                .query(Integer.class).single();
+    }
+
+    /** A transaction-scoped advisory lock on the rider's id (released at commit or rollback). */
+    @Override
+    public void lockRider(RiderId rider) {
+        jdbc.sql("select pg_advisory_xact_lock(hashtextextended(?, 1))").param(rider.value().toString())
+                .query((rs, n) -> 1).single();
     }
 
     /** A write that changed nothing means the caller's picture of the database was wrong: fail loudly. */

@@ -44,15 +44,16 @@ public final class RiderView {
             return new RiderUpdate.Ended(RiderUpdate.Ended.Reason.TRIP_OVER);
         }
         boolean boarded = watcher.status() == BookingStatus.BOARDED;
-        // Ends judged only from positions riders may see: ending on a hidden move would tell the
-        // rider when the car passed a point inside a privacy zone (ADR-0011).
-        if (latest != null && latest.shownPosition().isPresent()) {
-            if (latest.progressIndex() >= watcher.interval().toIndex()) {
-                return new RiderUpdate.Ended(RiderUpdate.Ended.Reason.DROPPED);
-            }
-            if (!boarded && pastPickup(watcher, live, latest)) {
-                return new RiderUpdate.Ended(RiderUpdate.Ended.Reason.PICKUP_MISSED);
-            }
+        // Ends judged only from positions this rider may see: ending on a hidden move would tell
+        // a rider outside the car when it passed a point inside a privacy zone (ADR-0011). A
+        // boarded rider is in the car and knows anyway, so their view ends at the drop wherever
+        // it is (else a drop inside the driver's zone would never end it).
+        boolean seen = latest != null && (boarded || latest.shownPosition().isPresent());
+        if (seen && latest.progressIndex() >= watcher.interval().toIndex()) {
+            return new RiderUpdate.Ended(RiderUpdate.Ended.Reason.DROPPED);
+        }
+        if (seen && !boarded && pastPickup(watcher, live, latest)) {
+            return new RiderUpdate.Ended(RiderUpdate.Ended.Reason.PICKUP_MISSED);
         }
         if (latest == null || latest.shownPosition().isEmpty()) {
             // From the schedule, not from progress inside the zone: a countdown that ticked down

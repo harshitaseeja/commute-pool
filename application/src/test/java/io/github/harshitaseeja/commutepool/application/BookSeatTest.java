@@ -28,7 +28,7 @@ class BookSeatTest {
 
     private final FakeTransactions transactions = new FakeTransactions();
     private final InMemoryTrips trips = new InMemoryTrips(transactions);
-    private final BookSeat bookSeat = new BookSeat(trips, transactions, TrafficModel.EMPTY_ROADS, new SplittableRandom(1), CLOCK);
+    private final BookSeat bookSeat = new BookSeat(trips, transactions, TrafficModel.EMPTY_ROADS, new SplittableRandom(1), BookingLimit.NONE, CLOCK);
     private final TripId tripId = Fixtures.tripId();
 
     @BeforeEach
@@ -96,7 +96,7 @@ class BookSeatTest {
     void driverAlreadyPastThePickupCannotBeBooked() {
         // Point 40 is ~2 km along, reached ~200 s after the 03:00 departure.
         Instant afterThat = DEPARTURE.plusSeconds(201);
-        BookSeat late = new BookSeat(trips, transactions, TrafficModel.EMPTY_ROADS, new SplittableRandom(1),
+        BookSeat late = new BookSeat(trips, transactions, TrafficModel.EMPTY_ROADS, new SplittableRandom(1), BookingLimit.NONE,
                 Clock.fixed(afterThat, ZoneOffset.UTC));
 
         assertThatThrownBy(() -> late.book(command(tripId, bookingId(), riderId())))
@@ -106,7 +106,7 @@ class BookSeatTest {
     @Test
     void trafficCanKeepThePickupBookableForLonger() {
         Instant afterThat = DEPARTURE.plusSeconds(201);
-        BookSeat inTraffic = new BookSeat(trips, transactions, departure -> 2.0, new SplittableRandom(1), Clock.fixed(afterThat, ZoneOffset.UTC));
+        BookSeat inTraffic = new BookSeat(trips, transactions, departure -> 2.0, new SplittableRandom(1), BookingLimit.NONE, Clock.fixed(afterThat, ZoneOffset.UTC));
 
         assertThat(inTraffic.book(command(tripId, bookingId(), riderId())).created()).isTrue();
     }
@@ -123,5 +123,28 @@ class BookSeatTest {
         // took the lock inside one.
         bookSeat.book(command(tripId, bookingId(), riderId()));
         assertThat(transactions.count).isEqualTo(2); // publish + book
+    }
+
+    @Test
+    void aRiderAtTheDemoLimitIsRefusedUnderTheirLock() {
+        BookSeat capped = new BookSeat(trips, transactions, TrafficModel.EMPTY_ROADS, new SplittableRandom(1),
+                new BookingLimit(1), CLOCK);
+        TripId second = Fixtures.tripId();
+        new PublishTrip(trips, transactions, StopPolicy.ANYWHERE, ServiceArea.BENGALURU, CLOCK)
+                .publish(new PublishTrip.Command(second, Fixtures.DRIVER, EASTBOUND, DEPARTURE, 1));
+        RiderId rider = riderId();
+        capped.book(command(tripId, bookingId(), rider));
+
+        assertThatThrownBy(() -> capped.book(command(second, bookingId(), rider)))
+                .isInstanceOf(BookingLimitReachedException.class);
+        assertThat(trips.riderLocks).isEqualTo(2);
+        capped.book(command(second, bookingId(), riderId())); // another rider is fine
+    }
+
+    @Test
+    void noLimitTakesNoRiderLock() {
+        bookSeat.book(command(tripId, bookingId(), riderId()));
+
+        assertThat(trips.riderLocks).isZero();
     }
 }

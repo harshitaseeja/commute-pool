@@ -30,6 +30,11 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-jdbc</artifactId>
         </dependency>
+        <!-- /actuator/health only: what Render, the VM's checks and the deploy smoke test poll. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
         <!-- Live positions and fan-out shared between servers (ADR-0010). Lettuce client. -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

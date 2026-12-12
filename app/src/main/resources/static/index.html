@@ -1,9 +1,10 @@
 <!DOCTYPE html>
 <!--
-  commute-pool M0 map page: a plain client of the public API (framing §5, §14). Click the map to
-  set where you start and where you're going, search, look at each offer's pickup and drop, book.
-  Map data © OpenStreetMap contributors; standard OSM tiles are fine for light local use only, so
-  M4 switches to OpenFreeMap or self-hosted PMTiles (framing §11).
+  commute-pool map page: a plain client of the public API (framing §5, §10, §14). Click the map to
+  set where you start and where you're going, search, look at each offer's pickup and drop, book,
+  then watch the car live (or, for a trip tomorrow, a replay ×10). Map data © OpenStreetMap
+  contributors; OSM's standard tiles allow light use with attribution, which is what a portfolio
+  demo is (decisions log).
 -->
 <html lang="en">
 <head>
@@ -14,6 +15,7 @@
           integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
             integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <script src="config.js"></script>
     <style>
         * { box-sizing: border-box; }
         body { margin: 0; font: 14px/1.4 system-ui, sans-serif; display: grid; grid-template-columns: 360px 1fr; height: 100vh; }
@@ -32,6 +34,10 @@
         .actions { display: flex; gap: 8px; margin-top: 6px; }
         #status { margin-top: 12px; color: #444; white-space: pre-line; }
         .error { color: #b00020; }
+        #live { margin-top: 16px; border-top: 1px solid #ddd; padding-top: 12px; }
+        #live:empty { display: none; }
+        .pin { font: 600 22px/1.2 ui-monospace, monospace; letter-spacing: 4px; }
+        .booking { border: 1px solid #ddd; border-radius: 6px; padding: 8px; margin-top: 8px; }
     </style>
 </head>
 <body>
@@ -51,6 +57,9 @@
     <button id="search" disabled>Search</button>
     <div id="status" role="status" aria-live="polite"></div>
     <div id="offers"></div>
+    <div id="live" aria-live="polite"></div>
+    <h2 style="font-size:15px;margin:20px 0 4px">My bookings</h2>
+    <div id="bookings"><p class="hint">None yet.</p></div>
 </aside>
 <div id="map" role="application" aria-label="Map: click to set your start, then your destination"></div>
 
@@ -143,7 +152,9 @@
         });
         if (ok) {
             button.textContent = "Booked ✓";
-            setStatus(`Booked. Be at the pickup by ${time(offer.pickup.eta)}.`);
+            setStatus(`Booked. Be at the pickup by ${time(offer.pickup.eta)}. Your PIN is ${body.pin}.`);
+            saveBooking({ tripId: offer.tripId, bookingId: offer.bookingId, pin: body.pin,
+                pickup: offer.pickup, drop: offer.drop });
         } else {
             button.disabled = false;
             setStatus(problemText(body), true);
@@ -164,7 +175,7 @@
     /** fetch + JSON that never throws: network failures come back as a problem to show. */
     async function call(url, init) {
         try {
-            const response = await fetch(url, init);
+            const response = await fetch(window.COMMUTE_POOL_API + url, init);
             const body = await response.json().catch(() => ({ title: `HTTP ${response.status}` }));
             return { ok: response.ok, body };
         } catch (e) {
@@ -176,6 +187,92 @@
     function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
     function setStatus(text, isError = false) { $("status").textContent = text; $("status").className = isError ? "error" : ""; }
     function problemText(body) { return `${body.title || "Error"}: ${body.detail || ""}`; }
+    // ---- My bookings, and watching a trip live (framing §8.3, §10) ----
+    const live = { source: null, car: null };
+    renderBookings();
+
+    function saveBooking(b) {
+        const all = JSON.parse(localStorage.getItem("bookings") || "[]").filter(x => x.bookingId !== b.bookingId);
+        all.unshift(b);
+        localStorage.setItem("bookings", JSON.stringify(all.slice(0, 10)));
+        renderBookings();
+    }
+    function renderBookings() {
+        // Bookings whose drop was over a day ago are gone (the demo deletes old trips).
+        const all = JSON.parse(localStorage.getItem("bookings") || "[]")
+            .filter(b => Date.parse(b.drop.eta) > Date.now() - 86_400_000);
+        if (!all.length) { $("bookings").replaceChildren(el("p", "hint", "None yet.")); return; }
+        $("bookings").replaceChildren(...all.map(b => {
+            const card = el("div", "booking", `Pickup ${time(b.pickup.eta)} · drop ${time(b.drop.eta)} · PIN ${b.pin}`);
+            const watch = el("button", "", "Watch live");
+            const replay = el("button", "", "Replay ×10");
+            watch.addEventListener("click", () => watchTrip(b.tripId, b.bookingId, b.pin, false));
+            replay.addEventListener("click", () => replayTrip(b, replay));
+            const actions = el("div", "actions"); actions.append(watch, replay); card.append(actions);
+            return card;
+        }));
+    }
+    /** The demo can't show tomorrow's trip live, so it replays it now, sped up (POST /demo/replays). */
+    async function replayTrip(b, button) {
+        button.disabled = true;
+        const { ok, body } = await call("/demo/replays", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ riderId, tripId: b.tripId, bookingId: b.bookingId })
+        });
+        button.disabled = false;
+        if (!ok) return setStatus(problemText(body), true);
+        watchTrip(body.tripId, body.bookingId, body.pin, true);
+    }
+    function watchTrip(tripId, bookingId, pin, replay) {
+        if (live.source) live.source.close();
+        hideCar();
+        const panel = $("live");
+        panel.replaceChildren(el("h2", "", replay ? "Replay ×10 (times are the replay's)" : "Your trip, live"),
+            el("div", "", "Tell the driver your PIN when you get in:"), el("div", "pin", pin), el("div", "", "Connecting…"));
+        const line = panel.lastChild;
+        live.source = new EventSource(`${window.COMMUTE_POOL_API}/trips/${tripId}/bookings/${bookingId}/live?riderId=${riderId}`);
+        live.source.addEventListener("update", e => showUpdate(JSON.parse(e.data), line));
+        live.source.onerror = () => {
+            if (live.source.readyState === EventSource.CLOSED) {
+                // The browser gives up on a 404: the trip (or this replay) is gone.
+                line.textContent = "This trip is no longer available.";
+                forgetBooking(bookingId);
+            } else {
+                line.textContent = "Connection lost; reconnecting…";
+            }
+        };
+    }
+    function hideCar() { if (live.car) { live.car.remove(); live.car = null; } }
+    function forgetBooking(bookingId) {
+        const all = JSON.parse(localStorage.getItem("bookings") || "[]").filter(x => x.bookingId !== bookingId);
+        localStorage.setItem("bookings", JSON.stringify(all));
+        renderBookings();
+    }
+    function showUpdate(u, line) {
+        if (u.state === "NOT_STARTED") {
+            line.textContent = u.late ? "The driver hasn't started yet." : `The trip starts at ${time(u.departure)}.`;
+        } else if (u.state === "ON_THE_WAY") {
+            hideCar(); // inside a privacy zone: no stale position left on the map
+            line.textContent = u.boarded ? `On your way: about ${u.aboutMinutes} min to your stop.`
+                : `The driver has started · arriving in ~${u.aboutMinutes} min.`;
+        } else if (u.state === "LIVE") {
+            const pos = [u.lat, u.lon];
+            if (!live.car) live.car = L.circleMarker(pos, { radius: 9, color: "#111", fillColor: "#f6c343", fillOpacity: 1 }).addTo(map);
+            live.car.setLatLng(pos);
+            line.replaceChildren(el("span", "", u.boarded ? `In the car · drop at ${time(u.dropEta)}`
+                : `Car arriving ${time(u.pickupEta)}`));
+            if (u.mapsUrl && u.mapsUrl.startsWith("https://www.google.com/maps/")) {
+                const a = el("a", "", " · Open in Google Maps"); a.href = u.mapsUrl; a.target = "_blank"; a.rel = "noopener";
+                line.append(a);
+            }
+        } else if (u.state === "ENDED") {
+            line.textContent = { DROPPED: "You've arrived. Sharing has stopped.", NO_SHOW: "Marked as a no-show.",
+                PICKUP_MISSED: "The car has gone past your pickup.", TRIP_OVER: "This trip is over." }[u.endedReason] || "Ended.";
+            live.source.close();
+            hideCar();
+        }
+    }
+
     function fmt(latlng) { return `${latlng.lat.toFixed(4)}, ${latlng.lng.toFixed(4)}`; }
     function time(instant) { return new Date(instant).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }); }
 

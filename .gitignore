@@ -17,3 +17,4 @@ target/
 # Generated and downloaded data: OSM extracts, GraphHopper graphs, routes, queries, k6 results.
 # All reproducible (routing/README.md, simulator scenarios); some files are far over GitHub's 100 MB.
 data/
+deploy/pages/dist/

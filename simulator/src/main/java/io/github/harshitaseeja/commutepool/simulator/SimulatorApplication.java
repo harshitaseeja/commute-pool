@@ -50,7 +50,11 @@ public class SimulatorApplication {
 
     @Bean
     TripPublisher tripPublisher(RestClient.Builder http, SimulatorProperties p) {
-        return new TripPublisher(http.clone().baseUrl(p.apiUrl()).build());
+        RestClient.Builder api = http.clone().baseUrl(p.apiUrl());
+        if (!p.adminToken().isEmpty()) {
+            api.defaultHeader("X-Demo-Admin-Token", p.adminToken()); // the public demo is rider-only
+        }
+        return new TripPublisher(api.build());
     }
 
     @Bean

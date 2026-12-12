@@ -4,6 +4,7 @@ import io.github.harshitaseeja.commutepool.geo.Circle;
 import io.github.harshitaseeja.commutepool.geo.Distance;
 import io.github.harshitaseeja.commutepool.geo.GeoPoint;
 import io.github.harshitaseeja.commutepool.matching.TrafficModel;
+import io.github.harshitaseeja.commutepool.rider.RiderId;
 import io.github.harshitaseeja.commutepool.trip.Booking;
 import io.github.harshitaseeja.commutepool.trip.BookingId;
 import io.github.harshitaseeja.commutepool.trip.Trip;
@@ -119,6 +120,36 @@ final class InMemoryTrips implements Trips {
     public Optional<BookingOnTrip> findBooking(TripId tripId, BookingId bookingId) {
         return findById(tripId, Instant.MIN).flatMap(t -> t.bookings().stream().filter(b -> b.id().equals(bookingId))
                 .findFirst().map(b -> new BookingOnTrip(b, t.departure(), t.startedAt().orElse(null))));
+    }
+
+    @Override
+    public int deleteDepartedBefore(Instant cutoff, int limit) {
+        List<TripId> old = stored.values().stream().filter(t -> t.expectedDeparture().isBefore(cutoff)).limit(limit)
+                .map(Trip::id).toList();
+        old.forEach(stored::remove);
+        return old.size();
+    }
+
+    @Override
+    public void delete(TripId tripId) {
+        stored.remove(tripId);
+    }
+
+    @Override
+    public int activeBookings(RiderId rider, Instant after) {
+        return (int) stored.values().stream().filter(t -> t.expectedDeparture().isAfter(after))
+                .flatMap(t -> t.bookings().stream())
+                .filter(b -> b.riderId().equals(rider) && b.status().holdsSeat()).count();
+    }
+
+    int riderLocks;
+
+    @Override
+    public void lockRider(RiderId rider) {
+        if (!transactions.inside) {
+            throw new IllegalStateException("lockRider outside a transaction protects nothing");
+        }
+        riderLocks++;
     }
 
     private static boolean passesThrough(Trip t, Circle area) {

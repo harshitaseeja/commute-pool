@@ -1,0 +1,13 @@
+# The public demo (framing §10, §11): SPRING_PROFILES_ACTIVE=demo.
+commute-pool:
+  demo:
+    max-bookings-per-rider: ${DEMO_MAX_BOOKINGS_PER_RIDER:3}
+    # Required: the simulator sends it when it publishes and drives. Generate one per host.
+    admin-token: ${DEMO_ADMIN_TOKEN}
+    writes-per-minute-per-ip: ${DEMO_WRITES_PER_MINUTE_PER_IP:20}
+    replays:
+      enabled: true
+  retention:
+    enabled: true
+    # The demo always holds one "tomorrow": yesterday's trips are deleted.
+    keep: ${RETENTION_KEEP:1d}

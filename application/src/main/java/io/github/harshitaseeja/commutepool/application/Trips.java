@@ -1,5 +1,6 @@
 package io.github.harshitaseeja.commutepool.application;
 
+import io.github.harshitaseeja.commutepool.rider.RiderId;
 import io.github.harshitaseeja.commutepool.trip.Booking;
 import io.github.harshitaseeja.commutepool.trip.BookingId;
 import io.github.harshitaseeja.commutepool.trip.Trip;
@@ -83,4 +84,24 @@ public interface Trips {
      * cheap even when thousands reconnect at once (experiment 004).
      */
     Optional<BookingOnTrip> findBooking(TripId tripId, BookingId bookingId);
+
+    /**
+     * Deletes trips (and their bookings) expected to have departed before {@code cutoff}, at most
+     * {@code limit} at a time: no history is kept past the retention period (framing §8.3, DPDP).
+     *
+     * @return how many were deleted
+     */
+    int deleteDepartedBefore(Instant cutoff, int limit);
+
+    /** Deletes one trip and its bookings, e.g. a finished demo replay. */
+    void delete(TripId tripId);
+
+    /** Bookings this rider holds (not no-shows) on trips expected to depart after {@code after}. */
+    int activeBookings(RiderId rider, Instant after);
+
+    /**
+     * Holds this rider against other transactions until the current one ends, so two bookings
+     * racing past a per-rider limit can't both pass.
+     */
+    void lockRider(RiderId rider);
 }

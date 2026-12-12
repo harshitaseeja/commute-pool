@@ -1,0 +1,83 @@
+# The demo on one always-on VM (framing §11: Oracle Always Free, Arm): Caddy (HTTPS), the API,
+# Postgres + PostGIS, GraphHopper. Run from the repository root:
+#   docker compose -f deploy/vm/compose.yaml --env-file deploy/vm/.env up -d --build
+# See deploy/README.md for the one-time steps (DNS, the OSM extract, seeding tomorrow's trips).
+name: commute-pool-demo
+
+services:
+  caddy:
+    image: caddy:2.10
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on: [api]
+    restart: unless-stopped
+
+  api:
+    build: ../..
+    environment:
+      SPRING_PROFILES_ACTIVE: demo
+      DATABASE_URL: jdbc:postgresql://postgres:5432/commutepool
+      DATABASE_USER: commutepool
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
+      WALKING_MODE: graphhopper
+      GRAPHHOPPER_URL: http://graphhopper:8989
+      STOP_NUMBER_SECRET: ${STOP_NUMBER_SECRET}
+      DEMO_ADMIN_TOKEN: ${DEMO_ADMIN_TOKEN}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      ROUTE_CACHE_HEAP_FRACTION: "0.2"
+    mem_limit: 4g
+    # Time for running replays to stop and delete their copies (ReplayTrip.close).
+    stop_grace_period: 40s
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8081 && printf 'GET /actuator/health HTTP/1.0\r\n\r\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      start_period: 2m
+      retries: 10
+    depends_on:
+      postgres: { condition: service_healthy }
+      graphhopper: { condition: service_healthy }
+    restart: unless-stopped
+
+  postgres:
+    build: ../../postgres
+    image: commute-pool-postgres:18-postgis
+    environment:
+      POSTGRES_USER: commutepool
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: commutepool
+    command: ["postgres", "-c", "max_connections=100", "-c", "shared_buffers=1GB"]
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U commutepool"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  graphhopper:
+    build:
+      context: ../..
+      dockerfile: deploy/graphhopper/Dockerfile
+    volumes:
+      - ${OSM_DIR:-../../data/raw}:/data/raw:ro
+      - graphs:/data/graphs
+    mem_limit: 4g
+    healthcheck:
+      # no curl or wget in the image: bash's /dev/tcp sends the request
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8989 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && grep -q OK <&3"]
+      interval: 10s
+      timeout: 5s
+      start_period: 15m
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  graphs:
+  caddy-data:

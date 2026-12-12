@@ -42,14 +42,20 @@ public final class BookSeat {
     private final Transactions transactions;
     private final TrafficModel traffic;
     private final RandomGenerator pins;
+    private final BookingLimit limit;
     private final Clock clock;
 
-    /** @param pins makes trip PINs: a secure generator in production, so PINs can't be guessed */
-    public BookSeat(Trips trips, Transactions transactions, TrafficModel traffic, RandomGenerator pins, Clock clock) {
+    /**
+     * @param pins  makes trip PINs: a secure generator in production, so PINs can't be guessed
+     * @param limit bookings one rider may hold at once ({@link BookingLimit#NONE} for no limit)
+     */
+    public BookSeat(Trips trips, Transactions transactions, TrafficModel traffic, RandomGenerator pins,
+                    BookingLimit limit, Clock clock) {
         this.trips = Objects.requireNonNull(trips, "trips");
         this.transactions = Objects.requireNonNull(transactions, "transactions");
         this.traffic = Objects.requireNonNull(traffic, "traffic");
         this.pins = Objects.requireNonNull(pins, "pins");
+        this.limit = Objects.requireNonNull(limit, "limit");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
@@ -59,6 +65,7 @@ public final class BookSeat {
      * @throws io.github.harshitaseeja.commutepool.trip.NoSeatsLeftException if the stretch is full
      * @throws BookingIdInUseException                                       if the id belongs to another booking
      * @throws TripBusyException                                             if the trip stayed locked too long
+     * @throws BookingLimitReachedException                                  if the rider is at their limit
      */
     public Result book(Command command) {
         return transactions.inTransaction(() -> {
@@ -74,6 +81,7 @@ public final class BookSeat {
                 return new Result(book(trip, command, earlier.get().pin(), now), false);
             }
             rejectIfPickupPassed(trip, command.interval(), now);
+            rejectIfOverLimit(command.riderId(), now);
             Booking booking = book(trip, command, TripPin.random(pins), now);
             trips.addBooking(trip.id(), booking);
             return new Result(booking, true);
@@ -82,6 +90,20 @@ public final class BookSeat {
 
     private static Booking book(Trip trip, Command command, TripPin pin, Instant now) {
         return trip.book(command.bookingId(), command.riderId(), command.interval(), command.seats(), pin, now);
+    }
+
+    /**
+     * The demo's per-visitor cap. Checked under a lock on the rider, so two bookings on different
+     * trips (different trip locks) can't both slip under it. Counts trips not yet long gone.
+     */
+    private void rejectIfOverLimit(RiderId rider, Instant now) {
+        if (!limit.limited()) {
+            return;
+        }
+        trips.lockRider(rider);
+        if (trips.activeBookings(rider, now.minus(Trip.LATEST_START)) >= limit.maxActivePerRider()) {
+            throw new BookingLimitReachedException(rider, limit.maxActivePerRider());
+        }
     }
 
     /** Same ETA as search (departure + free-flow × traffic), so what search offers, booking accepts. */

@@ -9,3 +9,5 @@ simulator:
   graphhopper-url: http://localhost:8989
   api-url: http://localhost:8081
   parallelism: 16
+  # The public demo's admin token (DEMO_ADMIN_TOKEN on the API); empty for a local API.
+  admin-token: ${SIMULATOR_ADMIN_TOKEN:}

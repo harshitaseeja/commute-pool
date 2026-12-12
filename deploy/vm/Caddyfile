@@ -1,0 +1,8 @@
+# HTTPS in front of the API, with a free Let's Encrypt certificate for $DOMAIN.
+{$DOMAIN} {
+	# Compress everything except server-sent events: an encoder may hold small events back
+	# until it has enough bytes to compress (review of M4). Caddy flushes SSE by itself.
+	@compressible not header Content-Type text/event-stream*
+	encode @compressible zstd gzip
+	reverse_proxy api:8081
+}

@@ -39,6 +39,12 @@ public final class PublishTrip {
     public static final Duration MAX_FREE_FLOW = Duration.ofHours(2);
 
     /**
+     * Trips are published at most this far ahead: commutes are planned days ahead, not years,
+     * and a trip for 2099 would outlive every retention rule (review of M4).
+     */
+    public static final Duration MAX_AHEAD = Duration.ofDays(7);
+
+    /**
      * What the driver sends: the routing engine's polyline with free-flow times, when, how many seats.
      * The departure is kept to the second: people plan in minutes, and the database stores less
      * than nanoseconds, so a finer time wouldn't survive a round trip (and a retry would look different).
@@ -79,6 +85,9 @@ public final class PublishTrip {
         Instant now = clock.instant();
         if (command.departure().isBefore(now)) {
             throw new IllegalArgumentException("departure is in the past: " + command.departure());
+        }
+        if (command.departure().isAfter(now.plus(MAX_AHEAD))) {
+            throw new IllegalArgumentException("departure is more than " + MAX_AHEAD.toDays() + " days ahead");
         }
         command.route().forEach(v -> area.requireInside(v.point(), "route point"));
         Route route = Route.densify(command.route(), ROUTE_SPACING_METERS, stops.and(awayFromTheEnds(command.route())));

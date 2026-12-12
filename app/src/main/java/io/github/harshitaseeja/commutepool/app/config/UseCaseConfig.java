@@ -4,6 +4,7 @@ import io.github.harshitaseeja.commutepool.app.adapter.out.persistence.JdbcTrips
 import io.github.harshitaseeja.commutepool.app.adapter.out.persistence.RouteCache;
 import io.github.harshitaseeja.commutepool.app.adapter.out.persistence.SpringTransactions;
 import io.github.harshitaseeja.commutepool.application.BookSeat;
+import io.github.harshitaseeja.commutepool.application.BookingLimit;
 import io.github.harshitaseeja.commutepool.application.PublishTrip;
 import io.github.harshitaseeja.commutepool.application.SearchRides;
 import io.github.harshitaseeja.commutepool.application.Transactions;
@@ -83,8 +84,15 @@ public class UseCaseConfig {
         return new SecureRandom();
     }
 
+    /** The demo caps each visitor's bookings (framing §10); 0, the default, means no cap. */
     @Bean
-    BookSeat bookSeat(Trips trips, Transactions transactions, TrafficModel traffic, SecureRandom random, Clock clock) {
-        return new BookSeat(trips, transactions, traffic, random, clock);
+    BookingLimit bookingLimit(@Value("${commute-pool.demo.max-bookings-per-rider}") int max) {
+        return new BookingLimit(max);
+    }
+
+    @Bean
+    BookSeat bookSeat(Trips trips, Transactions transactions, TrafficModel traffic, SecureRandom random,
+                      BookingLimit limit, Clock clock) {
+        return new BookSeat(trips, transactions, traffic, random, limit, clock);
     }
 }

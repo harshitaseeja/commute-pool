@@ -1,0 +1,43 @@
+# The fallback host (framing §11): the API on Render's free web service, Postgres on Neon's free
+# tier. Render sleeps after 15 minutes idle (about a minute to wake); no GraphHopper here, so walks
+# are straight line x 1.3 (ADR-0012). Create it from this blueprint in the Render dashboard
+# (deploy/README.md), then set the secrets marked sync: false.
+services:
+  - type: web
+    name: commute-pool-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: demo
+      # Neon's JDBC URL, e.g. jdbc:postgresql://ep-xyz.ap-southeast-1.aws.neon.tech/commutepool?sslmode=require
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_USER
+        sync: false
+      - key: DATABASE_PASSWORD
+        sync: false
+      - key: STOP_NUMBER_SECRET
+        generateValue: true
+      # The simulator sends the same value (SIMULATOR_ADMIN_TOKEN) to publish trips.
+      - key: DEMO_ADMIN_TOKEN
+        sync: false
+      # Neon suspends when idle and can take a few seconds to wake.
+      - key: DATABASE_CONNECTION_TIMEOUT
+        value: "10000"
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: WALKING_MODE
+        value: straight-line
+      # 512 MB holds the heap and everything outside it (metaspace, code cache, thread stacks), so
+      # the heap gets half, and the rest is capped too (review of M4).
+      - key: ROUTE_CACHE_HEAP_FRACTION
+        value: "0.15"
+      - key: DATABASE_POOL_SIZE
+        value: "5"
+      - key: JAVA_TOOL_OPTIONS
+        value: "-XX:MaxRAMPercentage=50 -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss512k -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError"

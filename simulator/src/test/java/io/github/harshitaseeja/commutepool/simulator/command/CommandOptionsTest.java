@@ -25,7 +25,7 @@ class CommandOptionsTest {
             List.of(PLACE), List.of(PLACE));
 
     private final JsonLines files = new JsonLines(JsonMapper.builder().build());
-    private final PublishCommand publish = new PublishCommand(TIER_X, files, null, new SimulatorProperties("", "", 1));
+    private final PublishCommand publish = new PublishCommand(TIER_X, files, null, new SimulatorProperties("", "", 1, ""));
 
     @Test
     void aMisspelledOptionIsRefusedNotIgnored() {

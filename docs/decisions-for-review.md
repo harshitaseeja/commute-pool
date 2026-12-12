@@ -94,3 +94,52 @@ Legend: **[A]** assumption about the world or the product, **[D]** design decisi
 - **[D] Faster haversine** (a series for `asin` at city distances, exact to double precision).
   No measurable gain under load; kept because it's exact and cheap. Easy to revert if you prefer
   plain `Math.asin`.
+
+## M4 · Public demo
+
+- **[S] Nothing is deployed.** Every host needs an account in your name (Oracle, Render, Neon,
+  Cloudflare, GitHub secrets). Everything is prepared and documented in `deploy/README.md`.
+  Locally checked: the API image builds and runs, and the demo flow works in a browser.
+  Not checked: the real hosts, HTTPS, the GitHub workflows.
+- **[D] Demo extras sit behind a `demo` Spring profile:** a 3-bookings cap per visitor, ×10
+  replays, and retention that deletes trips a day after they depart. All are off by default, so
+  running the API locally never deletes your data.
+- **[D] "Watch a trip" replays the booking on a copy of the trip, now, at ×10.** A bot driver
+  reports positions on a simulated clock and boards the visitor with their PIN. The copy is
+  booked full, so it never shows up in anyone's search, and it's deleted after the drop. The
+  replay's ETAs are on the replay's clock (the page says so). Up to 20 run at once, one per
+  visitor.
+- **[D] Retention:** trips (and their bookings) are deleted a day after departure in the demo.
+  That keeps the database to one "tomorrow" and keeps no history (DPDP). Configurable;
+  `RETENTION_KEEP`.
+- **[D] The nightly "tomorrow" is published by the simulator through the public API**, as the
+  framing doc says, from a GitHub Actions schedule (or a VM cron line). The routes file comes
+  from a GitHub release asset, because GraphHopper can't run in Actions cheaply.
+- **[D] Primary host: one Oracle Arm VM** with Caddy (automatic HTTPS), the API, Postgres +
+  PostGIS and GraphHopper (real walks). **Fallback: Render (free, Docker) + Neon (free
+  Postgres with PostGIS)**, with straight-line walks. Unchanged from the framing doc.
+- **[D] Kept Leaflet with OSM's standard tiles,** not OpenFreeMap. OSM's tile policy allows
+  light use with attribution, which is what a portfolio demo is. Switching to vector tiles means
+  rewriting the page in MapLibre. Worth doing only if traffic grows.
+- **[D] `/actuator/health` only** (Spring Boot Actuator), for hosts' health checks. Nothing else
+  is exposed.
+- **[A] The map page can live on Cloudflare Pages** (`deploy/pages/build.sh`) or be served by the
+  API; CORS is configurable and off by default.
+- **[D] A boarded rider's view ends at their drop even inside the driver's privacy zone.** They're
+  in the car, so the timing tells them nothing new. Riders outside the car still never see an end
+  judged from a hidden position.
+- **[D] The public demo is rider-only, enforced** (review of M4). Every driver-side write
+  (publish, start, positions, arrive, board, no-show) needs `X-Demo-Admin-Token`, which only the
+  simulator has. Without it, anyone could fill the database, or drive the demo's cars (their
+  driver ids come from a seed in git).
+- **[D] Trips are accepted at most 7 days ahead**, everywhere, so retention reaches every trip.
+- **[D] Booking and replay writes are limited to 20 a minute per client IP** in the demo. The
+  3-booking cap alone doesn't stop a script that invents rider ids. In memory, per server.
+- **[D] A replay's copy has the original trip's driver,** so no new privacy zones are drawn per
+  replay. The copy is deleted if its start fails, and running replays stop and clean up at
+  shutdown.
+- **[S] Orphaned privacy zones** (drivers with no trips left) are never deleted. That's tiny
+  data, but a real service would expire them.
+- **[D] The nightly "tomorrow" is published at 22:00 IST** from the VM's crontab (primary), with
+  the GitHub workflow as backup: GitHub switches schedules off after 60 days without repository
+  activity.

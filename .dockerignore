@@ -1,0 +1,8 @@
+**/target
+data
+docs
+loadtest
+.git
+.idea
+*.iml
+**/.env

@@ -1,0 +1,40 @@
+# The demo's nightly reset (framing §10): publish tomorrow's Tier A trips through the public API,
+# as the simulator always does. The API's retention job deletes yesterday's on its own.
+#
+# A backup, not the main scheduler: GitHub turns scheduled workflows off after 60 days without
+# repository activity. The VM's crontab is primary (deploy/README.md).
+#
+# Not active until set up (deploy/README.md): the repository secret DEMO_API_URL, and a release
+# named "demo-data" with the asset tier_a.jsonl.gz (routes are made offline with GraphHopper).
+name: demo-day
+on:
+  schedule:
+    - cron: "30 16 * * *" # 22:00 in Bengaluru: "tomorrow" is ready before midnight
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  publish-tomorrow:
+    runs-on: ubuntu-latest
+    if: ${{ vars.DEMO_ENABLED == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - name: Routes for the demo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p data/routes
+          gh release download demo-data --pattern 'tier_a.jsonl.gz' --output - | gunzip > data/routes/tier_a.jsonl
+      - run: ./mvnw -B -q -pl simulator -am package -DskipTests
+      - name: Wake the API (Render sleeps after 15 minutes idle)
+        run: curl --retry 12 --retry-all-errors --retry-delay 10 -fsS "${{ secrets.DEMO_API_URL }}/actuator/health"
+      - name: Publish tomorrow
+        env:
+          SIMULATOR_API_URL: ${{ secrets.DEMO_API_URL }} # Spring reads it as simulator.api-url
+          SIMULATOR_ADMIN_TOKEN: ${{ secrets.DEMO_ADMIN_TOKEN }}
+        run: simulator/sim.sh tier_a publish

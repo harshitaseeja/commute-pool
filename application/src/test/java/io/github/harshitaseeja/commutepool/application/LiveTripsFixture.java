@@ -44,7 +44,7 @@ final class LiveTripsFixture {
     LiveTripsFixture() {
         new PublishTrip(trips, transactions, StopPolicy.ANYWHERE, ServiceArea.BENGALURU, clock)
                 .publish(new PublishTrip.Command(tripId, DRIVER, EASTBOUND, DEPARTURE, 2));
-        booking = new BookSeat(trips, transactions, TrafficModel.EMPTY_ROADS, new SplittableRandom(5), clock)
+        booking = new BookSeat(trips, transactions, TrafficModel.EMPTY_ROADS, new SplittableRandom(5), BookingLimit.NONE, clock)
                 .book(new BookSeat.Command(tripId, bookingId, rider, STRETCH, 1)).booking();
         clock.set(DEPARTURE);
     }

@@ -1,6 +1,8 @@
 package io.github.harshitaseeja.commutepool.app.adapter.in.web;
 
 import io.github.harshitaseeja.commutepool.application.BookingIdInUseException;
+import io.github.harshitaseeja.commutepool.application.BookingLimitReachedException;
+import io.github.harshitaseeja.commutepool.application.ReplayBusyException;
 import io.github.harshitaseeja.commutepool.application.NotYourBookingException;
 import io.github.harshitaseeja.commutepool.application.PickupPassedException;
 import io.github.harshitaseeja.commutepool.application.SearchTooSlowException;
@@ -77,6 +79,18 @@ class ApiErrors extends ResponseEntityExceptionHandler {
     @ExceptionHandler
     ProblemDetail wrongPin(WrongPinException e) {
         return problem(HttpStatus.UNPROCESSABLE_CONTENT, "Wrong PIN", e.getMessage());
+    }
+
+    /** The demo's per-visitor cap (framing §10). */
+    @ExceptionHandler
+    ProblemDetail bookingLimit(BookingLimitReachedException e) {
+        return problem(HttpStatus.CONFLICT, "Booking limit reached", e.getMessage());
+    }
+
+    /** Too many demo replays at once, or one already running for this visitor. */
+    @ExceptionHandler
+    ResponseEntity<ProblemDetail> replayBusy(ReplayBusyException e) {
+        return retryShortly("Replays busy", e.getMessage());
     }
 
     @ExceptionHandler

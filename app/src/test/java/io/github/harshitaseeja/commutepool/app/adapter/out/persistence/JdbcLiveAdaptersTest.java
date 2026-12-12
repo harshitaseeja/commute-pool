@@ -7,9 +7,13 @@ import io.github.harshitaseeja.commutepool.application.Trips;
 import io.github.harshitaseeja.commutepool.driver.DriverId;
 import io.github.harshitaseeja.commutepool.geo.GeoPoint;
 import io.github.harshitaseeja.commutepool.live.PrivacyZone;
+import io.github.harshitaseeja.commutepool.rider.RiderId;
+import io.github.harshitaseeja.commutepool.trip.BookingId;
 import io.github.harshitaseeja.commutepool.trip.Route;
+import io.github.harshitaseeja.commutepool.trip.SeatInterval;
 import io.github.harshitaseeja.commutepool.trip.Trip;
 import io.github.harshitaseeja.commutepool.trip.TripId;
+import io.github.harshitaseeja.commutepool.trip.TripPin;
 import io.github.harshitaseeja.commutepool.trip.Vertex;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -65,6 +69,40 @@ class JdbcLiveAdaptersTest {
         assertThat(lateStarts.markReminded(late.id())).isTrue();
         assertThat(lateStarts.markReminded(late.id())).as("only once").isFalse();
         assertThat(lateStarts.dueForReminder(from, to, 10)).isEmpty();
+    }
+
+    @Test
+    void retentionDeletesOldTripsInBatchesWithTheirBookings() {
+        Instant longAgo = Instant.now().plus(Duration.ofDays(5_000)).truncatedTo(ChronoUnit.SECONDS);
+        Trip old = trip(longAgo);
+        old.book(new BookingId(UUID.randomUUID()),
+                new RiderId(UUID.randomUUID()),
+                new SeatInterval(1, 3), 1,
+                new TripPin("1234"), longAgo);
+        trips.addIfAbsent(old);
+        trips.addIfAbsent(trip(longAgo.plusSeconds(60)));
+
+        int first = trips.deleteDepartedBefore(longAgo.plusSeconds(120), 1);
+        int second = trips.deleteDepartedBefore(longAgo.plusSeconds(120), 10);
+
+        assertThat(first + second).isEqualTo(2);
+        assertThat(trips.findById(old.id(), longAgo)).isEmpty();
+    }
+
+    @Test
+    void activeBookingsCountsOnlyThisRidersHeldSeatsOnTripsNotYetGone() {
+        Instant departure = Instant.now().plus(Duration.ofDays(6_000)).truncatedTo(ChronoUnit.SECONDS);
+        RiderId rider = new RiderId(UUID.randomUUID());
+        for (int i = 0; i < 2; i++) {
+            Trip t = trip(departure.plusSeconds(i));
+            t.book(new BookingId(UUID.randomUUID()), rider,
+                    new SeatInterval(1, 3), 1,
+                    new TripPin("1234"), departure);
+            trips.addIfAbsent(t);
+        }
+
+        assertThat(trips.activeBookings(rider, departure.minusSeconds(1))).isEqualTo(2);
+        assertThat(trips.activeBookings(rider, departure.plusSeconds(5))).isZero();
     }
 
     private static Trip trip(Instant departure) {

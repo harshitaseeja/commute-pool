@@ -127,15 +127,27 @@ class RiderViewTest {
     }
 
     @Test
-    void endsAreNeverJudgedFromAHiddenMove() {
+    void aRiderOutsideTheCarNeverSeesAnEndFromAHiddenMove() {
         LiveTrip live = started();
-        Watcher dropInsideTheZone = new Watcher(trip.id(), TestIds.bookingId(), new SeatInterval(2, 6),
+        Watcher waitingInsideTheZone = new Watcher(trip.id(), TestIds.bookingId(), new SeatInterval(2, 6),
+                BookingStatus.CONFIRMED, DEPARTURE, true);
+        Instant now = DEPARTURE.plusSeconds(60);
+
+        RiderUpdate update = RiderView.render(waitingInsideTheZone, live, fixAt(live, 7, now), now);
+
+        assertThat(update).isInstanceOf(RiderUpdate.Hidden.class);
+    }
+
+    @Test
+    void aRiderInTheCarIsDroppedEvenInsideAZone() {
+        LiveTrip live = started();
+        Watcher droppedInsideTheZone = new Watcher(trip.id(), TestIds.bookingId(), new SeatInterval(2, 6),
                 BookingStatus.BOARDED, DEPARTURE, true);
         Instant now = DEPARTURE.plusSeconds(60);
 
-        RiderUpdate update = RiderView.render(dropInsideTheZone, live, fixAt(live, 7, now), now);
+        RiderUpdate update = RiderView.render(droppedInsideTheZone, live, fixAt(live, 7, now), now);
 
-        assertThat(update).isInstanceOf(RiderUpdate.Hidden.class);
+        assertThat(update).isEqualTo(new RiderUpdate.Ended(RiderUpdate.Ended.Reason.DROPPED));
     }
 
     @Test
