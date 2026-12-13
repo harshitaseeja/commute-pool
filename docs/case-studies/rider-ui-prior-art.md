@@ -1,7 +1,8 @@
 # Rider UI: how ride and carpool products design rider-facing screens
 
 Researched 2026-12-13 to inform a desktop-first redesign of the demo rider page (plain HTML/CSS/JS,
-Leaflet, OSM tiles, no build step, zero spend). Conventions:
+Leaflet, OSM tiles, no build step, zero spend). The page has since moved to MapLibre GL on
+OpenFreeMap tiles (ADR-0014); the Leaflet notes below are kept as researched. Conventions:
 
 - **[observed]** means we loaded the live page in a 1440×900 browser on 2026-12-13 and looked at it.
   Logged out, so anything behind login (Uber prices, booking, live trips) was not seen.

@@ -1,42 +1,66 @@
 # Decisions and assumptions for review
 
-Made while building M2 onward without stopping to ask (overnight run, December 2026). Each one
-is a call Harshit may want to change. The ADR named next to an entry has the full reasoning;
-the rest are small enough to live only here.
+Made while building M2 onward without stopping to ask (overnight run, December 2026), then
+updated on 13 December after the map fixes and the rider UI redesign. Each one is a call Harshit
+may want to change. The ADR named next to an entry has the full reasoning; the rest are small
+enough to live only here. Entries that later work replaced say so where they stand.
 
 Legend: **[A]** assumption about the world or the product, **[D]** design decision,
 **[S]** scope cut (built less than the framing doc asked for, and why).
 
-## Start here: the ten calls most worth your review
+## Start here: the calls most worth your review
 
-1. **No login anywhere** (M2). Ids act as capabilities, and the public demo adds an admin token
-   and a per-IP limit on top. Fine for a demo; the first thing to change for real users.
-2. **Traffic factor k = 1.2** (M3, ADR-0013). It's a judgement, and the manual Google Maps check
-   that would settle it is still yours to run.
-3. **Real footpath walking is opt-in** (M3). It costs ~40% of search capacity on this laptop.
-   Footpath walks on the demo VM, straight line elsewhere.
+**Only you can do these**
+
+1. **Check the traffic factor against Google Maps** (M3, ADR-0013). k = 1.2 is a judgement; the
+   check is 10 routes × 6 "depart at" times, protocol in
+   `docs/case-studies/bengaluru-traffic-and-roads.md`.
+2. **Deploy.** Nothing is live: every host needs an account in your name (`deploy/README.md`).
+
+**Product calls made for you**
+
+3. **No login anywhere** (M2). Ids act as capabilities; the public demo adds an admin token and a
+   per-IP limit on top. Fine for a demo; the first thing to change for real users.
 4. **PIN locks after 5 wrong tries** (M2). This overrides the framing doc's "no lockout".
-5. **Privacy:**
+5. **No-show rules:** within 150 m, 3 minutes from the later of arrival and the scheduled pickup
+   (M2).
+6. **A rider who never boards stops seeing the car 300 m past the pickup** (M2).
+7. **Privacy:**
    - no stops within 300 m of a route's ends;
    - stop numbers instead of route indices;
    - offset zones, kept per driver;
    - a countdown from the schedule only.
    One known leak remains: the time from Start to the car leaving the zone (ADR-0011).
-6. **A rider who never boards stops seeing the car 300 m past the pickup** (M2).
-7. **No-show rules:** within 150 m, 3 minutes from the later of arrival and the scheduled pickup
-   (M2).
-8. **Search index on (departure, corridor)** (M3, V6). It changes M1's ADR-0007 choice.
-9. **Nothing is deployed** (M4). Hosting needs your accounts (`deploy/README.md`).
-10. **Scope cuts:**
-    - calling or texting the driver;
-    - push notifications (start reminders are logged only);
-    - OpenFreeMap tiles;
-    - an API server killed mid-trip in failure tests.
+8. **Search results show the road from pickup to drop** (after M5, ADR-0011 amendment): what the
+   rider sees from the car anyway, but more of the driver's route than before.
+9. **Real footpath walking is opt-in** (M3). It costs ~40% of search capacity on this laptop.
+   Footpath walks on the demo VM, straight line elsewhere.
+10. **Arrival time only when the rest is walkable (≤ 1.5 km)** (rider UI); past that, "N km still to
+    go".
+
+**Technical risks accepted**
+
+11. **A cold server's first search in a new area** often runs past the 2 s budget; the page shows
+    "busy, retrying" and then answers. Warming the route cache at start-up would fix it.
+12. **The rider id travels in the live stream's URL** (EventSource can't send headers), so it lands
+    in access logs. A short-lived watch token would fix it.
+13. **The map depends on OpenFreeMap,** one maintainer's free public service (ADR-0014); the way
+    out is self-hosting its open-source tiles.
+14. **The 93% match rate is optimistic** (M5): simulated riders share drivers' home areas and hubs.
+15. **Search index on (departure, corridor)** (M3, V6). It changes M1's ADR-0007 choice.
+16. **Not tested:** an API server killed mid-trip, network partitions, a full disk; a rider stream
+    opened during a Redis outage gets a 500, not a 503.
+
+**Scope cuts**
+
+- Calling or texting the driver; push notifications (start reminders are logged only); a driver
+  UI (the simulator drives); expiring privacy zones of drivers with no trips left.
 
 ## Process
 
-- **[D] Commit per milestone** on `main`, one short line, no push. The standing instruction
-  was "commit everything to local git"; the overnight run had no one to ask.
+- **[D] Commit per milestone** on `main`, one short line. The standing instruction was "commit
+  everything to local git"; the overnight run had no one to ask. On 13 December, at Harshit's
+  request, the repo went public on GitHub (`harshitaseeja/commute-pool`) and `main` was pushed.
 - **[D] Research before deciding:** each milestone starts with an industry and OSS check written
   to `docs/case-studies/`, and ends with an independent code review whose must-fixes are applied.
 
@@ -86,7 +110,8 @@ Legend: **[A]** assumption about the world or the product, **[D]** design decisi
   phone numbers to show, and storing phone numbers adds personal data under DPDP. Showing them
   between Start and drop is one endpoint once profiles exist.
 - **[S] No live map on the demo page yet.** The API and SSE stream are done and tested end to end
-  (`LiveApiTest`). The page view is planned with M4's "watch a trip" replay.
+  (`LiveApiTest`). *Since built:* M4 added the live view with the replay, and the rider UI
+  redesign (ADR-0014) rebuilt it with trip steps and a car marker.
 - **[A] Load-test target for live:** 3,000 reports/s. A rider should see a position within 1 s
   p99, and a report should return within 300 ms p99. Both were my choice; the framing doc gave
   only the write rate. Met on one server and on two (experiment 004).
@@ -146,7 +171,9 @@ Legend: **[A]** assumption about the world or the product, **[D]** design decisi
   Postgres with PostGIS)**, with straight-line walks. Unchanged from the framing doc.
 - **[D] Kept Leaflet with OSM's standard tiles,** not OpenFreeMap. OSM's tile policy allows
   light use with attribution, which is what a portfolio demo is. Switching to vector tiles means
-  rewriting the page in MapLibre. Worth doing only if traffic grows.
+  rewriting the page in MapLibre. Worth doing only if traffic grows. *Superseded after M5:* the
+  page now draws OpenFreeMap's Positron, retinted, with MapLibre GL, for looks rather than
+  traffic (see the rider UI section, ADR-0014).
 - **[D] `/actuator/health` only** (Spring Boot Actuator), for hosts' health checks. Nothing else
   is exposed.
 - **[A] The map page can live on Cloudflare Pages** (`deploy/pages/build.sh`) or be served by the
@@ -205,17 +232,23 @@ Legend: **[A]** assumption about the world or the product, **[D]** design decisi
   Harshit from three directions on the design canvas. Desktop first, rider side only.
 - **[D] Build-free ES modules, not React/Vite** (Harshit's call). Pure logic modules are tested
   with `node --test`, added to CI.
-- **[D] Places from a list shipped with the page** (1,967 OSM names, ~30 KB gzipped), not a
-  geocoder: Nominatim forbids autocomplete. `deploy/places/build.sh` rebuilds it.
+- **[D] Places from a list shipped with the page** (2,090 OSM names, ~31 KB gzipped), not a
+  geocoder: Nominatim forbids autocomplete. Generic names ("5th Block", "Sector 2") are labelled
+  with their nearest area, and same-named places over 1 km apart are both kept.
+  `deploy/places/build.sh` rebuilds it.
 - **[A] Arrival time is shown only when the rest is walkable (≤ 1.5 km);** past that the card
   says "N km still to go" rather than invent a time.
 - **[D] Night-time searches with no rides suggest 08:30,** not "30 min earlier".
-- **[D] Server side:** gzip on (`server.compression`), static files `no-cache`, `GET /features`.
-- **[D] Review fixes (independent review of the first build):** the controller split (`show`,
-  `LiveSession`, query snapshot), a lost booking response keeps its id, generic place names
-  labelled with their area, a CSP, 3:1 control borders. Not done: the rider id travels in the
-  live stream's query string (EventSource can't send headers); a short-lived watch token would
-  keep it out of access logs.
+- **[D] Server side:** gzip on (`server.compression`), static files `no-cache`, `GET /features`,
+  and CORS exposes `Retry-After`.
+- **[D] Review fixes (independent review of the first build):**
+  - the controller split: `show`, `LiveSession`, and a query snapshot kept with the results;
+  - a lost booking response keeps its booking id;
+  - generic place names labelled with their area;
+  - a Content-Security-Policy, and 3:1 contrast on control borders.
+
+  Not done: the rider id travels in the live stream's query string (EventSource can't send
+  headers); a short-lived watch token would keep it out of access logs.
 - **[D] The map: OpenFreeMap Positron, retinted, on MapLibre GL** (Harshit's pick of four drawn
   side by side). Free with no key or limits; the risk is one maintainer's public service, with
   self-hosting its open-source tiles as the way out.

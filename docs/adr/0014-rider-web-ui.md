@@ -48,7 +48,7 @@ or hosting).
 
 ### Finding places
 
-- **A place list shipped with the page, searched in the browser (chosen):** 1,967 names (areas,
+- **A place list shipped with the page, searched in the browser (chosen):** 2,090 names (areas,
   neighbourhoods, metro and rail stations, tech parks, malls, campuses, offices) from the same
   OSM extract the router uses (`deploy/places/build.sh`), ~30 KB gzipped.
 - **Nominatim:** its usage policy forbids autocomplete (search as you type).
@@ -74,9 +74,9 @@ Chosen by Harshit from four basemaps drawn side by side on the same real ride:
 
 Direction A with B's itinerary, built as native ES modules: pure logic (`format`, `offers`,
 `places`, `live-view`, `store`, `polyline`) with no DOM, unit-tested with Node's own test runner
-(`node --test app/src/test/js/`, in CI); a Leaflet wrapper (`map.js`); small view functions per
+(`node --test app/src/test/js/`, in CI); a MapLibre wrapper (`map.js`); small view functions per
 panel (`views/`); and one controller (`main.js`) holding the state and redrawing the panel from
-it. Text always enters the DOM as text nodes (`dom.js`), Leaflet tooltips and the car chip
+it. Text always enters the DOM as text nodes (`dom.js`), the map's stop labels and the car chip
 included, so place names and server messages can't inject markup. Places come from the local
 list or a pin on the map; "Set on the map instead" is always the last suggestion.
 
