@@ -39,6 +39,13 @@ spring:
   threads:
     virtual:
       enabled: true
+  # The map page (index.html, config.js): browsers check for a newer copy on every load (a cheap
+  # 304 when nothing changed), so a deploy isn't hidden behind a stale cached page.
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          no-cache: true
 
 management:
   endpoints:
@@ -52,6 +59,10 @@ management:
 
 server:
   port: ${PORT:8081}
+  # Gzip text responses over 2 KB: the page's place list shrinks from ~100 KB to ~30 KB. Spring's
+  # default types leave out text/event-stream, so live updates still stream unbuffered.
+  compression:
+    enabled: true
   tomcat:
     # Each rider watching a live trip holds one connection (server-sent events). Tomcat's default
     # of 8192 is below a Tier B peak on one server; virtual threads make idle ones cheap (ADR-0010).

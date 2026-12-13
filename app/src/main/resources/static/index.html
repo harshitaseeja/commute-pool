@@ -1,291 +1,58 @@
 <!DOCTYPE html>
 <!--
-  commute-pool map page: a plain client of the public API (framing §5, §10, §14). Click the map to
-  set where you start and where you're going, search, look at each offer's pickup and drop, book,
-  then watch the car live (or, for a trip tomorrow, a replay ×10). Map data © OpenStreetMap
-  contributors; OSM's standard tiles allow light use with attribution, which is what a portfolio
-  demo is (decisions log).
+  commute-pool rider page: a plain client of the public API (framing §5, §10, §14; ADR-0014).
+  Pick where you start and where you're going, compare rides, book one, then watch the car live
+  (or, for a trip tomorrow, a replay at 10x). No build step: ES modules under js/, styles in
+  css/app.css, place names in data/places.json (from OpenStreetMap, deploy/places/build.sh).
+  The map is OpenFreeMap's Positron (vector tiles, no key, no limits), retinted in js/map.js; map
+  data © OpenStreetMap contributors, credited in the map's attribution control.
 -->
 <html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>commute-pool · find a ride</title>
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-          integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-            integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <!-- No inline script anywhere, so scripts can be pinned to here and unpkg (MapLibre, with SRI).
+         MapLibre runs its tile workers from blob: URLs and fetches the style, tiles, fonts and
+         sprites from OpenFreeMap. deploy/pages/build.sh adds the API's origin to connect-src when
+         the page is hosted apart. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com; worker-src blob:; child-src blob:; style-src 'self' https://unpkg.com https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://tiles.openfreemap.org; connect-src 'self' https://tiles.openfreemap.org; base-uri 'none'; form-action 'none'; object-src 'none'">
+    <title>commute-pool · share a ride across Bengaluru</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@600&display=swap">
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css"
+          integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="">
+    <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"
+            integrity="sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL" crossorigin=""></script>
+    <link rel="stylesheet" href="css/app.css">
     <script src="config.js"></script>
-    <style>
-        * { box-sizing: border-box; }
-        body { margin: 0; font: 14px/1.4 system-ui, sans-serif; display: grid; grid-template-columns: 360px 1fr; height: 100vh; }
-        aside { padding: 16px; overflow-y: auto; border-right: 1px solid #ddd; }
-        #map { height: 100vh; }
-        h1 { font-size: 18px; margin: 0 0 4px; }
-        .hint { color: #666; margin: 0 0 12px; }
-        label { display: block; margin: 8px 0 2px; font-weight: 600; }
-        input { width: 100%; padding: 6px; }
-        .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-        button { padding: 6px 10px; cursor: pointer; }
-        #search { width: 100%; margin-top: 12px; padding: 8px; font-weight: 600; }
-        .offer { border: 1px solid #ddd; border-radius: 6px; padding: 10px; margin-top: 10px; }
-        .offer.selected { border-color: #2b6cb0; background: #f0f6ff; }
-        .numbers { display: flex; gap: 12px; font-weight: 600; margin: 4px 0; }
-        .actions { display: flex; gap: 8px; margin-top: 6px; }
-        #status { margin-top: 12px; color: #444; white-space: pre-line; }
-        .error { color: #b00020; }
-        #live { margin-top: 16px; border-top: 1px solid #ddd; padding-top: 12px; }
-        #live:empty { display: none; }
-        .pin { font: 600 22px/1.2 ui-monospace, monospace; letter-spacing: 4px; }
-        .booking { border: 1px solid #ddd; border-radius: 6px; padding: 8px; margin-top: 8px; }
-    </style>
+    <script type="module" src="js/main.js"></script>
 </head>
 <body>
-<aside>
-    <h1>Find a ride</h1>
-    <p class="hint">Click the map: first where you start, then where you're going.</p>
-    <div class="row">
-        <div><label for="start">Start</label><input id="start" readonly placeholder="click the map"></div>
-        <div><label for="destination">Destination</label><input id="destination" readonly placeholder="then click again"></div>
-    </div>
-    <label for="leave">Leave home at (Bengaluru time)</label>
-    <input id="leave" type="datetime-local">
-    <div class="row">
-        <div><label for="radius">Walk up to (m)</label><input id="radius" type="number" value="1000" min="100" max="2000" step="100"></div>
-        <div><label for="seats">Seats</label><input id="seats" type="number" value="1" min="1" max="6"></div>
-    </div>
-    <button id="search" disabled>Search</button>
-    <div id="status" role="status" aria-live="polite"></div>
-    <div id="offers"></div>
-    <div id="live" aria-live="polite"></div>
-    <h2 style="font-size:15px;margin:20px 0 4px">My bookings</h2>
-    <div id="bookings"><p class="hint">None yet.</p></div>
-</aside>
-<div id="map" role="application" aria-label="Map: click to set your start, then your destination"></div>
-
-<script>
-    "use strict";
-    const IST_OFFSET_MINUTES = 330;
-    const state = { start: null, destination: null, layers: L.layerGroup(), ends: L.layerGroup() };
-    const riderId = localStorage.getItem("riderId") || crypto.randomUUID();
-    localStorage.setItem("riderId", riderId);
-
-    const map = L.map("map").setView([12.955, 77.63], 12);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-    }).addTo(map);
-    state.ends.addTo(map);
-    state.layers.addTo(map);
-
-    const $ = id => document.getElementById(id);
-    $("leave").value = tomorrowAt("08:30");
-
-    map.on("click", e => {
-        if (!state.start || state.destination) {
-            state.start = e.latlng; state.destination = null;
-        } else {
-            state.destination = e.latlng;
-        }
-        drawEnds();
-    });
-    $("search").addEventListener("click", search);
-
-    function drawEnds() {
-        state.ends.clearLayers(); state.layers.clearLayers(); $("offers").replaceChildren(); $("status").textContent = "";
-        $("start").value = state.start ? fmt(state.start) : "";
-        $("destination").value = state.destination ? fmt(state.destination) : "";
-        if (state.start) L.circleMarker(state.start, { radius: 8, color: "#2f855a", fillOpacity: 0.9 }).bindTooltip("Start").addTo(state.ends);
-        if (state.destination) L.circleMarker(state.destination, { radius: 8, color: "#c53030", fillOpacity: 0.9 }).bindTooltip("Destination").addTo(state.ends);
-        $("search").disabled = !(state.start && state.destination);
-    }
-
-    async function search() {
-        const params = new URLSearchParams({
-            fromLat: state.start.lat, fromLon: state.start.lng, toLat: state.destination.lat, toLon: state.destination.lng,
-            leaveAt: istToInstant($("leave").value), radiusMeters: $("radius").value, seats: $("seats").value
-        });
-        setStatus("Searching…");
-        const { ok, body } = await call("/rides?" + params);
-        if (!ok) return setStatus(problemText(body), true);
-        $("offers").replaceChildren(...body.offers.map(renderOffer));
-        setStatus(body.offers.length
-            ? `${body.offers.length} offer(s) from ${body.tripsConsidered} trips checked`
-              + (body.tripsSkipped ? ` (${body.tripsSkipped} more skipped: none could beat these).` : ".")
-            : `No rides. ${body.tripsConsidered} trips checked:\n` + whyNot(body.rejections));
-        if (body.offers.length) $("offers").firstChild.querySelector("button").click();
-    }
-
-    function renderOffer(offer) {
-        // One booking id per offer, reused on every click: if a response is lost and the rider
-        // clicks again, the API sees a retry of the same booking, never a second one.
-        offer.bookingId = crypto.randomUUID();
-        const card = el("div", "offer");
-        card.append(
-            el("div", "", `Pickup ${time(offer.pickup.eta)} · walk ${offer.walkMeters} m (${offer.walkMinutes} min)`),
-            el("div", "numbers", `${offer.matchPercent}% match · ${offer.kmLeft} km left · ${offer.walkMeters} m walk`),
-            el("div", "", `Drop ${time(offer.drop.eta)}`));
-        const show = el("button", "", "Show on map");
-        const book = el("button", "", `Book ${$("seats").value} seat(s)`);
-        show.addEventListener("click", () => { select(card); drawOffer(offer); });
-        book.addEventListener("click", () => bookOffer(offer, book));
-        const actions = el("div", "actions"); actions.append(show, book); card.append(actions);
-        return card;
-    }
-
-    function drawOffer(offer) {
-        state.layers.clearLayers();
-        const pickup = [offer.pickup.lat, offer.pickup.lon], drop = [offer.drop.lat, offer.drop.lon];
-        L.polyline([state.start, pickup], { dashArray: "4 6", color: "#2f855a" }).bindTooltip("Walk").addTo(state.layers);
-        L.polyline([pickup, drop], { color: "#2b6cb0", weight: 5, opacity: 0.6 }).bindTooltip("In the car (straight line; the real road differs)").addTo(state.layers);
-        L.polyline([drop, state.destination], { dashArray: "4 6", color: "#c53030" }).bindTooltip(`${offer.kmLeft} km still to go`).addTo(state.layers);
-        L.marker(pickup).bindTooltip(`Pickup ${time(offer.pickup.eta)}`).addTo(state.layers);
-        L.marker(drop).bindTooltip(`Drop ${time(offer.drop.eta)}`).addTo(state.layers);
-        map.fitBounds(L.latLngBounds([state.start, pickup, drop, state.destination]).pad(0.2));
-    }
-
-    async function bookOffer(offer, button) {
-        button.disabled = true;
-        const { ok, body } = await call(`/trips/${offer.tripId}/bookings/${offer.bookingId}`, {
-            method: "PUT", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ riderId, pickupIndex: offer.pickup.index, dropIndex: offer.drop.index, seats: Number($("seats").value) })
-        });
-        if (ok) {
-            button.textContent = "Booked ✓";
-            setStatus(`Booked. Be at the pickup by ${time(offer.pickup.eta)}. Your PIN is ${body.pin}.`);
-            saveBooking({ tripId: offer.tripId, bookingId: offer.bookingId, pin: body.pin,
-                pickup: offer.pickup, drop: offer.drop });
-        } else {
-            button.disabled = false;
-            setStatus(problemText(body), true);
-        }
-    }
-
-    const REASONS = {
-        ROUTE_NOT_NEARBY: "no route passes within your walk", NO_FREE_SEAT_NEARBY: "full where they pass you",
-        NO_PICKUP_ON_TIME: "not passing at a time that works", NO_DROP_AFTER_PICKUP: "nowhere to drop you after the pickup",
-        NOT_TOWARDS_DESTINATION: "going the other way", BELOW_MIN_MATCH: "don't get you close enough",
-        CAR_SHARE_TOO_SMALL: "you'd mostly be walking", SAME_START_AND_DESTINATION: "start and destination are the same"
-    };
-    function whyNot(rejections) {
-        return Object.entries(rejections).sort((a, b) => b[1] - a[1])
-            .map(([reason, count]) => `• ${count} ${REASONS[reason] || reason}`).join("\n");
-    }
-
-    /** fetch + JSON that never throws: network failures come back as a problem to show. */
-    async function call(url, init) {
-        try {
-            const response = await fetch(window.COMMUTE_POOL_API + url, init);
-            const body = await response.json().catch(() => ({ title: `HTTP ${response.status}` }));
-            return { ok: response.ok, body };
-        } catch (e) {
-            return { ok: false, body: { title: "Network error", detail: "Couldn't reach the server; try again." } };
-        }
-    }
-
-    function select(card) { document.querySelectorAll(".offer").forEach(c => c.classList.toggle("selected", c === card)); }
-    function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
-    function setStatus(text, isError = false) { $("status").textContent = text; $("status").className = isError ? "error" : ""; }
-    function problemText(body) { return `${body.title || "Error"}: ${body.detail || ""}`; }
-    // ---- My bookings, and watching a trip live (framing §8.3, §10) ----
-    const live = { source: null, car: null };
-    renderBookings();
-
-    function saveBooking(b) {
-        const all = JSON.parse(localStorage.getItem("bookings") || "[]").filter(x => x.bookingId !== b.bookingId);
-        all.unshift(b);
-        localStorage.setItem("bookings", JSON.stringify(all.slice(0, 10)));
-        renderBookings();
-    }
-    function renderBookings() {
-        // Bookings whose drop was over a day ago are gone (the demo deletes old trips).
-        const all = JSON.parse(localStorage.getItem("bookings") || "[]")
-            .filter(b => Date.parse(b.drop.eta) > Date.now() - 86_400_000);
-        if (!all.length) { $("bookings").replaceChildren(el("p", "hint", "None yet.")); return; }
-        $("bookings").replaceChildren(...all.map(b => {
-            const card = el("div", "booking", `Pickup ${time(b.pickup.eta)} · drop ${time(b.drop.eta)} · PIN ${b.pin}`);
-            const watch = el("button", "", "Watch live");
-            const replay = el("button", "", "Replay ×10");
-            watch.addEventListener("click", () => watchTrip(b.tripId, b.bookingId, b.pin, false));
-            replay.addEventListener("click", () => replayTrip(b, replay));
-            const actions = el("div", "actions"); actions.append(watch, replay); card.append(actions);
-            return card;
-        }));
-    }
-    /** The demo can't show tomorrow's trip live, so it replays it now, sped up (POST /demo/replays). */
-    async function replayTrip(b, button) {
-        button.disabled = true;
-        const { ok, body } = await call("/demo/replays", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ riderId, tripId: b.tripId, bookingId: b.bookingId })
-        });
-        button.disabled = false;
-        if (!ok) return setStatus(problemText(body), true);
-        watchTrip(body.tripId, body.bookingId, body.pin, true);
-    }
-    function watchTrip(tripId, bookingId, pin, replay) {
-        if (live.source) live.source.close();
-        hideCar();
-        const panel = $("live");
-        panel.replaceChildren(el("h2", "", replay ? "Replay ×10 (times are the replay's)" : "Your trip, live"),
-            el("div", "", "Tell the driver your PIN when you get in:"), el("div", "pin", pin), el("div", "", "Connecting…"));
-        const line = panel.lastChild;
-        live.source = new EventSource(`${window.COMMUTE_POOL_API}/trips/${tripId}/bookings/${bookingId}/live?riderId=${riderId}`);
-        live.source.addEventListener("update", e => showUpdate(JSON.parse(e.data), line));
-        live.source.onerror = () => {
-            if (live.source.readyState === EventSource.CLOSED) {
-                // The browser gives up on a 404: the trip (or this replay) is gone.
-                line.textContent = "This trip is no longer available.";
-                forgetBooking(bookingId);
-            } else {
-                line.textContent = "Connection lost; reconnecting…";
-            }
-        };
-    }
-    function hideCar() { if (live.car) { live.car.remove(); live.car = null; } }
-    function forgetBooking(bookingId) {
-        const all = JSON.parse(localStorage.getItem("bookings") || "[]").filter(x => x.bookingId !== bookingId);
-        localStorage.setItem("bookings", JSON.stringify(all));
-        renderBookings();
-    }
-    function showUpdate(u, line) {
-        if (u.state === "NOT_STARTED") {
-            line.textContent = u.late ? "The driver hasn't started yet." : `The trip starts at ${time(u.departure)}.`;
-        } else if (u.state === "ON_THE_WAY") {
-            hideCar(); // inside a privacy zone: no stale position left on the map
-            line.textContent = u.boarded ? `On your way: about ${u.aboutMinutes} min to your stop.`
-                : `The driver has started · arriving in ~${u.aboutMinutes} min.`;
-        } else if (u.state === "LIVE") {
-            const pos = [u.lat, u.lon];
-            if (!live.car) live.car = L.circleMarker(pos, { radius: 9, color: "#111", fillColor: "#f6c343", fillOpacity: 1 }).addTo(map);
-            live.car.setLatLng(pos);
-            line.replaceChildren(el("span", "", u.boarded ? `In the car · drop at ${time(u.dropEta)}`
-                : `Car arriving ${time(u.pickupEta)}`));
-            if (u.mapsUrl && u.mapsUrl.startsWith("https://www.google.com/maps/")) {
-                const a = el("a", "", " · Open in Google Maps"); a.href = u.mapsUrl; a.target = "_blank"; a.rel = "noopener";
-                line.append(a);
-            }
-        } else if (u.state === "ENDED") {
-            line.textContent = { DROPPED: "You've arrived. Sharing has stopped.", NO_SHOW: "Marked as a no-show.",
-                PICKUP_MISSED: "The car has gone past your pickup.", TRIP_OVER: "This trip is over." }[u.endedReason] || "Ended.";
-            live.source.close();
-            hideCar();
-        }
-    }
-
-    function fmt(latlng) { return `${latlng.lat.toFixed(4)}, ${latlng.lng.toFixed(4)}`; }
-    function time(instant) { return new Date(instant).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }); }
-
-    /** "2026-12-12T08:30" in Bengaluru time → an ISO instant for the API. */
-    function istToInstant(local) {
-        const [date, hm] = local.split("T"); const [y, mo, d] = date.split("-").map(Number); const [h, mi] = hm.split(":").map(Number);
-        return new Date(Date.UTC(y, mo - 1, d, h, mi) - IST_OFFSET_MINUTES * 60_000).toISOString();
-    }
-    function tomorrowAt(hhmm) {
-        const istNow = new Date(Date.now() + IST_OFFSET_MINUTES * 60_000);
-        istNow.setUTCDate(istNow.getUTCDate() + 1);
-        return istNow.toISOString().slice(0, 10) + "T" + hhmm;
-    }
-</script>
+<div class="app">
+    <aside class="panel" aria-label="Rides">
+        <header class="topbar">
+            <a class="brand" href="#find" aria-label="commute-pool, find a ride">
+                <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill="#16181D"/><path d="M7 18c3-7 11-9 14-8" stroke="#F7F7F4" stroke-width="2.2" fill="none" stroke-linecap="round"/><circle cx="21" cy="10" r="2.4" fill="#E07A1F"/></svg>
+                <span>commute-pool</span>
+            </a>
+            <nav class="tabs" aria-label="Main">
+                <a href="#find" data-tab="find">Find a ride</a>
+                <a href="#trips" data-tab="trips">My trips<span class="count" data-trip-count></span></a>
+            </nav>
+        </header>
+        <div class="panel-body" id="view" tabindex="-1"></div>
+        <p class="sr-only" role="status" aria-live="polite" id="announcer"></p>
+    </aside>
+    <main class="map-area">
+        <div id="map" role="application" aria-label="Map of Bengaluru. Click to set where you start, then where you're going."></div>
+        <div class="map-hint" id="map-hint" hidden></div>
+        <div class="map-legend" id="map-legend" hidden>
+            <span><i class="legend-walk" aria-hidden="true"></i>Walk</span>
+            <span><i class="legend-ride" aria-hidden="true"></i>In the car</span>
+        </div>
+    </main>
+</div>
+<noscript><p class="noscript">This page needs JavaScript to search and book rides.</p></noscript>
 </body>
 </html>

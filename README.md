@@ -16,6 +16,9 @@ Java 25 · Spring Boot 4.2 · Postgres 18 + PostGIS · Redis (optional) · Graph
   driver's ETA there, match %, km left and walk. A booking holds seats over just its stretch
   `[pickup, drop)`, so a seat freed at one stop is sold again at the next. After the Start, riders
   watch the car live (server-sent events) until their drop.
+- **The rider page** (`app/src/main/resources/static/`, ADR-0014): pick places from a list of
+  Bengaluru names or the map, compare rides with an itinerary and the road drawn, book, then
+  watch the car live or replay tomorrow's trip at 10×. Plain ES modules, no build step.
 - **Privacy:** no pickups within 300 m of a route's ends, stop numbers that don't reveal the
   distance from the driver's start, and per-driver privacy zones with offset centres. Inside a
   zone the car is never shown, and nothing riders see changes with its movement there.
@@ -42,6 +45,7 @@ Hexagonal, enforced by ArchUnit tests:
 | `domain` | trips, seats, matching, live-trip rules, privacy. Plain Java, no framework | nothing |
 | `application` | use cases and the ports they need (`Trips`, `LiveFeed`, `WalkingDistance`…) | domain |
 | `app` | Spring Boot: HTTP and SSE, JDBC/PostGIS, Redis, GraphHopper adapters, config | both |
+| `app/…/static` | the rider page: ES modules (`js/`), styles, the place list (`data/places.json`) | the API |
 | `simulator` | an API client: routes trips with GraphHopper, publishes them, load-tests the live path | the API |
 
 ## Run it locally
@@ -54,7 +58,7 @@ java -jar app/target/app-0.1.0-SNAPSHOT.jar   # API and map page on http://local
 
 Demo extras (replays, the booking cap): `SPRING_PROFILES_ACTIVE=demo`. Real walks need GraphHopper
 (`routing/README.md`, then `WALKING_MODE=graphhopper`). Several API servers:
-`docker compose up -d redis` and `LIVE_TRANSPORT=redis`. Tests: `./mvnw verify` (Docker needed).
+`docker compose up -d redis` and `LIVE_TRANSPORT=redis`. Tests: `./mvnw verify` (Docker needed) and `node --test app/src/test/js/` for the page's logic.
 
 ## Where the thinking is
 

@@ -189,3 +189,36 @@ Legend: **[A]** assumption about the world or the product, **[D]** design decisi
   503 (noted, not fixed).
 - **[D] The 10× / 100× design is a write-up, not built** (as the framing doc said):
   `docs/retrospective.md`.
+
+## After M5 · Map fixes
+
+- **[D] Search results carry the road from pickup to drop** (ADR-0011 amendment): an encoded
+  polyline, simplified to within 5 m, so the map shows the real road instead of a straight line.
+  Only the rider's own stretch; nothing before the pickup or after the drop.
+- **[D] `GET /features` tells the page which optional features are on** (`{"replays": bool}`), so
+  the Replay ×10 button shows only where replays exist. Before, it showed everywhere and failed
+  with a 404 whose message appeared out of view.
+
+## After M5 · Rider UI redesign (ADR-0014)
+
+- **[D] Layout: direction A (fixed panel beside the map) with B's itinerary card,** picked by
+  Harshit from three directions on the design canvas. Desktop first, rider side only.
+- **[D] Build-free ES modules, not React/Vite** (Harshit's call). Pure logic modules are tested
+  with `node --test`, added to CI.
+- **[D] Places from a list shipped with the page** (1,967 OSM names, ~30 KB gzipped), not a
+  geocoder: Nominatim forbids autocomplete. `deploy/places/build.sh` rebuilds it.
+- **[A] Arrival time is shown only when the rest is walkable (≤ 1.5 km);** past that the card
+  says "N km still to go" rather than invent a time.
+- **[D] Night-time searches with no rides suggest 08:30,** not "30 min earlier".
+- **[D] Server side:** gzip on (`server.compression`), static files `no-cache`, `GET /features`.
+- **[D] Review fixes (independent review of the first build):** the controller split (`show`,
+  `LiveSession`, query snapshot), a lost booking response keeps its id, generic place names
+  labelled with their area, a CSP, 3:1 control borders. Not done: the rider id travels in the
+  live stream's query string (EventSource can't send headers); a short-lived watch token would
+  keep it out of access logs.
+- **[D] The map: OpenFreeMap Positron, retinted, on MapLibre GL** (Harshit's pick of four drawn
+  side by side). Free with no key or limits; the risk is one maintainer's public service, with
+  self-hosting its open-source tiles as the way out.
+- **[S] The first search in a fresh area on a cold server** often gets a 503 (2 s search budget,
+  routes not cached yet); the page retries after Retry-After, so it shows as "busy, retrying".
+

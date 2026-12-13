@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -23,7 +24,7 @@ class BestOffersTest {
         RoutePoint pickup = new RoutePoint(0, new GeoPoint(12.95, 77.6), 0, 0, true);
         RoutePoint drop = new RoutePoint(10, new GeoPoint(12.95, 77.7), 5_000, 500, true);
         return new Offer(new TripId(new UUID(0, id)), pickup, drop, new Walk(0, Duration.ZERO),
-                T.plusSeconds(pickupDelay), T.plusSeconds(600), match, 1, 0);
+                T.plusSeconds(pickupDelay), T.plusSeconds(600), match, 1, 0, List.of(pickup.point(), drop.point()));
     }
 
     @Test

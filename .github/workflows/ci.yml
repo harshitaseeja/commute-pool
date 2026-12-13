@@ -18,3 +18,7 @@ jobs:
           java-version: "25"
           cache: maven
       - run: ./mvnw -B verify
+      # The rider page's logic (app/src/main/resources/static/js), with Node's own test runner.
+      - run: node --test app/src/test/js/
+      # The place list builder (deploy/places), Python 3 as on the runner.
+      - run: python3 -m unittest discover deploy/places

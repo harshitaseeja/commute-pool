@@ -20,13 +20,15 @@ class OfferTest {
 
     private static final Instant T = Instant.parse("2026-12-14T03:00:00Z");
 
+    private static final List<GeoPoint> PATH = List.of(new GeoPoint(12.95, 77.6), new GeoPoint(12.96, 77.6));
+
     private static RoutePoint at(int index, double offset) {
         return new RoutePoint(index, new GeoPoint(12.95, 77.6), offset, 0, true);
     }
 
     private static Offer offer(double walkMeters, double rideMeters, double match) {
         return new Offer(TestIds.tripId(), at(0, 0), at(10, rideMeters), new Walk(walkMeters, Duration.ZERO), T, T,
-                match, 1.0, 0);
+                match, 1.0, 0, PATH);
     }
 
     @Test
@@ -49,12 +51,14 @@ class OfferTest {
     @Test
     void bestFirstBreaksTiesByEarlierPickupThenTripIdWhateverTheInputOrder() {
         Walk walk = new Walk(100, Duration.ZERO);
-        Offer later = new Offer(TestIds.tripId(), at(0, 0), at(10, 5_000), walk, T.plusSeconds(60), T.plusSeconds(600), 0.8, 1, 0);
-        Offer sooner = new Offer(TestIds.tripId(), at(0, 0), at(10, 5_000), walk, T, T.plusSeconds(540), 0.8, 1, 0);
+        Offer later = new Offer(TestIds.tripId(), at(0, 0), at(10, 5_000), walk, T.plusSeconds(60),
+                T.plusSeconds(600), 0.8, 1, 0, PATH);
+        Offer sooner = new Offer(TestIds.tripId(), at(0, 0), at(10, 5_000), walk, T, T.plusSeconds(540),
+                0.8, 1, 0, PATH);
         TripId low = new TripId(new UUID(0, 1));
         TripId high = new TripId(new UUID(0, 2));
-        Offer soonerHighId = new Offer(high, at(0, 0), at(10, 5_000), walk, T, T.plusSeconds(540), 0.8, 1, 0);
-        Offer soonerLowId = new Offer(low, at(0, 0), at(10, 5_000), walk, T, T.plusSeconds(540), 0.8, 1, 0);
+        Offer soonerHighId = new Offer(high, at(0, 0), at(10, 5_000), walk, T, T.plusSeconds(540), 0.8, 1, 0, PATH);
+        Offer soonerLowId = new Offer(low, at(0, 0), at(10, 5_000), walk, T, T.plusSeconds(540), 0.8, 1, 0, PATH);
 
         for (List<Offer> input : List.of(List.of(later, soonerHighId, soonerLowId), List.of(soonerLowId, later, soonerHighId))) {
             List<Offer> offers = new ArrayList<>(input);
@@ -68,17 +72,24 @@ class OfferTest {
     void refusesImpossibleScores() {
         Walk walk = new Walk(0, Duration.ZERO);
         TripId id = TestIds.tripId();
-        assertThatThrownBy(() -> new Offer(id, at(0, 0), at(1, 50), walk, T, T, 1.2, 1, 0))
+        assertThatThrownBy(() -> new Offer(id, at(0, 0), at(1, 50), walk, T, T, 1.2, 1, 0, PATH))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new Offer(id, at(0, 0), at(1, 50), walk, T, T, 0.5, Double.NaN, 0))
+        assertThatThrownBy(() -> new Offer(id, at(0, 0), at(1, 50), walk, T, T, 0.5, Double.NaN, 0, PATH))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new Offer(id, at(0, 0), at(1, 0), walk, T, T, 0.5, 1, 0))
+        assertThatThrownBy(() -> new Offer(id, at(0, 0), at(1, 0), walk, T, T, 0.5, 1, 0, PATH))
                 .as("zero-length ride").isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aRidePathHasAtLeastThePickupAndTheDrop() {
+        Walk walk = new Walk(0, Duration.ZERO);
+        assertThatThrownBy(() -> new Offer(TestIds.tripId(), at(0, 0), at(10, 500), walk, T, T, 0.5, 1, 0,
+                List.of(new GeoPoint(12.95, 77.6)))).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void dropMustComeAfterPickup() {
         assertThatThrownBy(() -> new Offer(TestIds.tripId(), at(5, 100), at(5, 100), new Walk(0, Duration.ZERO), T, T,
-                0.5, 1, 0)).isInstanceOf(IllegalArgumentException.class);
+                0.5, 1, 0, PATH)).isInstanceOf(IllegalArgumentException.class);
     }
 }

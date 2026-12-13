@@ -254,9 +254,10 @@ public final class TripMatcher {
         }
 
         private Offer offer(Pickup pickup, RoutePoint drop, Progress progress, Context ctx) {
+            List<GeoPoint> ridePath = route.geometry().subList(pickup.point().index(), drop.index() + 1);
             return new Offer(trip.id(), pickup.point(), drop, pickup.walk(), pickup.eta(),
                     ctx.schedule().etaAt(drop), progress.matchFraction(), progress.carShare(),
-                    progress.dropToDestination());
+                    progress.dropToDestination(), ridePath);
         }
     }
 }

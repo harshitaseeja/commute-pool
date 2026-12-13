@@ -117,6 +117,9 @@ class ApiTest {
         assertThat(found).hasStatusOk();
         assertThat(found).bodyJson().extractingPath("$.offers[?(@.tripId == '%s')].matchPercent".formatted(tripId))
                 .asArray().singleElement().isEqualTo(99);
+        // The road from pickup to drop, for the map: the test road is straight, so just its two ends.
+        assertThat(found).bodyJson().extractingPath("$.offers[?(@.tripId == '%s')].path".formatted(tripId))
+                .asArray().singleElement().asString().hasSizeBetween(10, 24);
         int pickup = firstInt(found, "$.offers[?(@.tripId == '%s')].pickup.index".formatted(tripId));
         int drop = firstInt(found, "$.offers[?(@.tripId == '%s')].drop.index".formatted(tripId));
 
@@ -133,6 +136,12 @@ class ApiTest {
                 .hasStatus(HttpStatus.CONFLICT).bodyJson().extractingPath("$.title").isEqualTo("No seats left");
         assertThat(search()).bodyJson().extractingPath("$.offers[?(@.tripId == '%s')]".formatted(tripId))
                 .asArray().isEmpty();
+    }
+
+    @Test
+    void featuresSayReplaysAreOffWhereTheyAre() {
+        assertThat(mvc.get().uri("/features").exchange()).hasStatusOk()
+                .bodyJson().extractingPath("$.replays").isEqualTo(false);
     }
 
     @Test

@@ -2,6 +2,7 @@ package io.github.harshitaseeja.commutepool.app.adapter.in.web;
 
 import io.github.harshitaseeja.commutepool.application.SearchRides;
 import io.github.harshitaseeja.commutepool.geo.GeoPoint;
+import io.github.harshitaseeja.commutepool.geo.PathSimplifier;
 import io.github.harshitaseeja.commutepool.matching.Offer;
 import io.github.harshitaseeja.commutepool.matching.RideQuery;
 import io.github.harshitaseeja.commutepool.matching.SearchSettings;
@@ -24,8 +25,8 @@ import java.util.UUID;
  * Riders search for rides. The first search needs only start, destination and leave time; the
  * other parameters are the tweaks offered after the first results (framing §5).
  *
- * <p>Responses show the pickup and drop points only, never the driver's start or full route
- * (privacy, framing §8.3).
+ * <p>Responses show the pickup, the drop and the road between them (what the rider sees from the
+ * car anyway), never the driver's start or the rest of the route (privacy, framing §8.3, ADR-0011).
  */
 @RestController
 class RideSearchController {
@@ -40,15 +41,24 @@ class RideSearchController {
         }
     }
 
-    /** One result card: match %, km left and walk metres side by side (framing §6.2). */
+    /**
+     * Points of the ride path a map wouldn't miss are dropped if within this of the line kept: a
+     * few metres, under a road's width, so the line still follows the road at street zoom.
+     */
+    static final double PATH_TOLERANCE_METERS = 5;
+
+    /**
+     * One result card: match %, km left and walk metres side by side (framing §6.2), and the road
+     * from pickup to drop as an encoded polyline ({@link Polyline}) for the map.
+     */
     record OfferResponse(UUID tripId, Stop pickup, Stop drop, int walkMeters, int walkMinutes, int matchPercent,
-                         double kmLeft, double score) {
+                         double kmLeft, double score, String path) {
         static OfferResponse of(StopNumbers numbers, Offer o) {
             return new OfferResponse(o.tripId().value(), Stop.of(numbers, o.tripId(), o.pickup(), o.pickupEta()),
                     Stop.of(numbers, o.tripId(), o.drop(), o.dropEta()),
                     (int) Math.round(o.walk().meters()), (int) Math.ceil(o.walk().duration().toSeconds() / 60.0),
                     (int) Math.round(o.matchFraction() * 100), Math.round(o.remainingMeters() / 100.0) / 10.0,
-                    o.rankScore());
+                    o.rankScore(), Polyline.encode(PathSimplifier.simplify(o.ridePath(), PATH_TOLERANCE_METERS)));
         }
     }
 

@@ -89,6 +89,27 @@ All three chosen options, plus:
 - **Revisit when:** there are real users. Then also look at what a search result reveals about
   the driver in general (open problem 5).
 
+## Amendment (2026-12-13): the road between pickup and drop in search results
+
+Search showed each offer's pickup and drop only, so the map joined them with a straight line.
+Each offer now also carries the route **from its pickup to its drop**, as an encoded polyline
+(Google's format, which Google Directions, OSRM and Mapbox all use), simplified to within 5 m
+(Douglas–Peucker).
+
+- **Why this is safe:** it's the road the rider would see from the car anyway, and it starts and
+  ends at stops, which are never within 300 m of a route end (the doorstep buffer). Nothing
+  before the pickup or after the drop is sent.
+- **What it adds for someone mining searches:** many searches along one trip could stitch its
+  stops together into most of the route between the two buffers. Pickups already gave that away
+  point by point, so the path adds shape, not reach.
+- **Accepted:** a route that doubles back past its own start could draw a path through the
+  buffer. Live, positions inside a zone are hidden; a search-time path isn't clipped, because
+  zones don't exist until the first Start. Rare enough to accept for v1, under the same
+  "revisit when there are real users" as the rest of this ADR.
+- **Rejected: a separate `GET /trips/{id}/path?from=&to=` fetched on click.** It saves bytes
+  only for offers nobody opens, and it lets a caller ask for any range of stop numbers, including
+  ones no search ever offered, so it would need its own guard.
+
 ## References
 
 - Dhondt, K., et al. "A Run a Day Won't Keep the Hacker Away: Inference Attacks on Endpoint

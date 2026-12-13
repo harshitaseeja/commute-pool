@@ -1,12 +1,14 @@
 package io.github.harshitaseeja.commutepool.matching;
 
 import io.github.harshitaseeja.commutepool.common.Checks;
+import io.github.harshitaseeja.commutepool.geo.GeoPoint;
 import io.github.harshitaseeja.commutepool.trip.RoutePoint;
 import io.github.harshitaseeja.commutepool.trip.SeatInterval;
 import io.github.harshitaseeja.commutepool.trip.TripId;
 
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -19,9 +21,13 @@ import java.util.Objects;
  * @param matchFraction    how close the car gets the rider, 0..1 (shown as match %)
  * @param carShare         share of the rider's progress done by the car, 0..1
  * @param remainingMeters  distance from the drop to the destination (shown as km left)
+ * @param ridePath         the road the rider would be driven along, pickup to drop: what they will
+ *                         see from the car anyway, and nothing before the pickup or after the drop
+ *                         (ADR-0011). Read-only; usually a view of the route, so not copied.
  */
 public record Offer(TripId tripId, RoutePoint pickup, RoutePoint drop, Walk walk, Instant pickupEta,
-                    Instant dropEta, double matchFraction, double carShare, double remainingMeters)
+                    Instant dropEta, double matchFraction, double carShare, double remainingMeters,
+                    List<GeoPoint> ridePath)
         implements MatchResult {
 
     /**
@@ -52,6 +58,10 @@ public record Offer(TripId tripId, RoutePoint pickup, RoutePoint drop, Walk walk
             throw new IllegalArgumentException("fractions must be at most 1: " + matchFraction + ", " + carShare);
         }
         Checks.finiteAtLeast(remainingMeters, 0, "remaining meters");
+        Objects.requireNonNull(ridePath, "ridePath");
+        if (ridePath.size() < 2) {
+            throw new IllegalArgumentException("a ride path needs at least the pickup and the drop");
+        }
     }
 
     /** The stretch of the route this rider would hold seats on. */

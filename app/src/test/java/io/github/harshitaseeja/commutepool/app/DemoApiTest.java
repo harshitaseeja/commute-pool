@@ -109,6 +109,20 @@ class DemoApiTest {
     }
 
     @Test
+    void theMapPageIsRecheckedOnEveryLoad() throws Exception {
+        HttpResponse<String> page = send("GET", "/", null);
+        assertThat(page.statusCode()).isEqualTo(200);
+        assertThat(page.headers().firstValue("Cache-Control")).hasValue("no-cache");
+    }
+
+    @Test
+    void featuresTellThePageThatReplaysAreOn() throws Exception {
+        HttpResponse<String> features = send("GET", "/features", null);
+        assertThat(features.statusCode()).isEqualTo(200);
+        assertThat((Boolean) JsonPath.read(features.body(), "$.replays")).isTrue();
+    }
+
+    @Test
     void aBookingForTomorrowCanBeWatchedNowAsAReplay() throws Exception {
         UUID trip = UUID.randomUUID();
         UUID booking = UUID.randomUUID();

@@ -28,6 +28,9 @@ public class WebConfig implements WebMvcConfigurer {
                 .allowedOrigins(allowedOrigins)
                 .allowedMethods("GET", "PUT", "POST")
                 .allowedHeaders("Content-Type", "X-Driver-Id")
+                // The page waits out a 503 or 429 for as long as the server asks; cross-origin it can
+                // only read that header if it's exposed.
+                .exposedHeaders("Retry-After")
                 .maxAge(3600);
     }
 }

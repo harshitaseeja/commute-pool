@@ -68,6 +68,15 @@ class TripMatcherTest {
     }
 
     @Test
+    void theRidePathIsTheRoadFromPickupToDropAndNothingElse() {
+        Offer o = offer(MATCHER.match(eastbound(3), query(HOME, OFFICE, LEAVE_0832), NOW));
+
+        assertThat(o.ridePath()).hasSize(o.drop().index() - o.pickup().index() + 1);
+        assertThat(o.ridePath().getFirst()).isEqualTo(o.pickup().point());
+        assertThat(o.ridePath().getLast()).isEqualTo(o.drop().point());
+    }
+
+    @Test
     void earlierPickupsInsideTheWindowAreOffered() {
         // Rider wants to leave 08:45; the car passes ~08:34, within the 15-minute "earlier" window.
         Instant leave0845 = Instant.parse("2026-12-14T03:15:00Z");
