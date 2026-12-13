@@ -2,7 +2,7 @@
 
 Everything here is free and can't bill (framing §11). Sign-ups are Harshit's to do.
 
-**Live now (13 Dec 2026): https://13-236-34-24.sslip.io**, on one AWS t4g.small: see "Current:
+**Live now (13 Dec 2026): https://commute-pool.harshitaseeja.com**, on one AWS t4g.small: see "Current:
 AWS Free plan, one small VM" below. The Oracle VM was the plan, but Oracle's sign-up kept
 rejecting the address. Three ways to host it, which share the same API image (`Dockerfile`):
 
@@ -30,7 +30,7 @@ the new project-based sign-up get one Region from the contact address: India get
 | Cost | ~$21 a month from credits in Sydney: t4g.small ~$15.50, the public IPv4 $3.65, 20 GB gp3 ~$1.90. $100 lasts ~4.5 months; the Free plan's activity credits (up to $100 more) stretch it to the full 6 |
 | Stack | `deploy/small/compose.yaml`: Caddy, the API (1 GB cap), Postgres (512 MB cap) |
 | Walking | straight line × 1.3 (no room for GraphHopper) |
-| Hostname | `<ip-with-dashes>.sslip.io`, a free name for any IP; Let's Encrypt works with it |
+| Hostname | `commute-pool.harshitaseeja.com`: an A record on Cloudflare DNS, **DNS only** (grey cloud), so Caddy gets its own certificate and live updates stream straight through. `13-236-34-24.sslip.io` (a free name for any IP) still works too |
 | Free plan ends | ~June 2027, or earlier when the credits run out: move the demo first |
 | Budget | `commute-pool monthly`: $25 a month, emailing at 80% actual and 100% forecast. Exclude the charge type "Credit" (Edit → Filter specific AWS cost dimensions) once Cost Explorer has data, a day after the first usage; until then credits cancel the cost out and it reads ~$0 |
 
@@ -44,7 +44,7 @@ Steps, as done:
    `git clone` the repository and copy `deploy/small/` if it isn't committed yet.
 3. **Secrets** are made on the VM and never leave it:
    `deploy/small/.env` from `.env.example`, with `openssl rand -hex 32` values and
-   `DOMAIN=<ip-with-dashes>.sslip.io`.
+   `DOMAIN=commute-pool.harshitaseeja.com, 13-236-34-24.sslip.io` (Caddy serves every name listed).
 4. **Images** are built on the laptop and shipped (a Maven build doesn't fit 2 GB well):
    `deploy/small/ship.sh ubuntu@<ip> -i ~/.ssh/<key>`.
 5. **Start:** `docker compose -f deploy/small/compose.yaml --env-file deploy/small/.env up -d`.

@@ -15,7 +15,7 @@ Legend: **[A]** assumption about the world or the product, **[D]** design decisi
 1. **Check the traffic factor against Google Maps** (M3, ADR-0013). k = 1.2 is a judgement; the
    check is 10 routes × 6 "depart at" times, protocol in
    `docs/case-studies/bengaluru-traffic-and-roads.md`.
-2. **Watch the AWS Free plan.** The demo is live at https://13-236-34-24.sslip.io on an AWS
+2. **Watch the AWS Free plan.** The demo is live at https://commute-pool.harshitaseeja.com on an AWS
    t4g.small (Free plan, Sydney). The plan ends around June 2027 or when the credits run out:
    check the credits now and then, and move the demo before the end (`deploy/README.md`).
 
@@ -239,7 +239,9 @@ Legend: **[A]** assumption about the world or the product, **[D]** design decisi
   An earlier estimate of ~$15 a month was Mumbai pricing without the IPv4 charge.
 - **[A] Sydney, not Mumbai:** the project-based sign-up assigns India to `ap-southeast-2`.
   Searches still answer in about a second.
-- **[D] `<ip>.sslip.io` as the hostname:** free, no domain to buy, and Let's Encrypt works with it.
+- **[D] `commute-pool.harshitaseeja.com` as the hostname,** an A record on Cloudflare DNS set to
+  DNS only, so Caddy holds the certificate and nothing buffers the live stream. It started on the
+  free `13-236-34-24.sslip.io`, which still answers.
   Moving to another IP changes the name.
 - **[D] Images built on the laptop and shipped over SSH** (`deploy/small/ship.sh`), not built on
   the 2 GB box.
