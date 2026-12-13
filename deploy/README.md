@@ -1,7 +1,10 @@
 # Deploying the demo
 
-Everything here is free and can't bill (framing §11). Sign-ups are Harshit's to do; nothing has
-been deployed yet. Two ways to host it, which share the same API image (`Dockerfile`):
+Everything here is free and can't bill (framing §11). Sign-ups are Harshit's to do.
+
+**Live now (13 Dec 2026): https://13-236-34-24.sslip.io**, on one AWS t4g.small: see "Current:
+AWS Free plan, one small VM" below. The Oracle VM was the plan, but Oracle's sign-up kept
+rejecting the address. Three ways to host it, which share the same API image (`Dockerfile`):
 
 | | Primary: one VM | Fallback: Render + Neon |
 |---|---|---|
@@ -13,7 +16,50 @@ been deployed yet. Two ways to host it, which share the same API image (`Dockerf
 The map page can be served by the API itself (`/`), or hosted on Cloudflare Pages
 (`deploy/pages/build.sh`).
 
-## Primary: Oracle Always Free VM
+## Current: AWS Free plan, one small VM
+
+AWS's Free plan (accounts opened after 15 July 2025) can't be charged until you upgrade: $100–200
+of credits, ending after 6 months or when the credits run out. **Never upgrade, and don't join AWS
+Organizations or set up Control Tower** (either switches the account to paid). Accounts made with
+the new project-based sign-up get one Region from the contact address: India gets Sydney
+(`ap-southeast-2`), about 150 ms from Bengaluru.
+
+| | |
+|---|---|
+| Machine | t4g.small (2 Arm vCPUs, 2 GB) + 2 GB swap, Ubuntu 24.04, 20 GB gp3, Elastic IP |
+| Cost | ~$15 a month from credits: the full 6 months on $100 |
+| Stack | `deploy/small/compose.yaml`: Caddy, the API (1 GB cap), Postgres (512 MB cap) |
+| Walking | straight line × 1.3 (no room for GraphHopper) |
+| Hostname | `<ip-with-dashes>.sslip.io`, a free name for any IP; Let's Encrypt works with it |
+| Free plan ends | ~June 2027: move the demo before then, or let it go dark |
+
+Steps, as done:
+1. **Account** (Harshit): sign up on the Free plan. In EC2: import the SSH public key as a key
+   pair, launch Ubuntu 24.04 **64-bit (Arm)** on t4g.small with a security group allowing SSH from
+   your own IP and HTTP + HTTPS from anywhere, 20 GB gp3, then allocate an Elastic IP and
+   associate it. If SSH times out, the security group's SSH source isn't the address SSH really
+   leaves from (a VPN or a proxy can differ from the browser's "My IP").
+2. **The VM:** a 2 GB swap file, Docker Engine + Compose from Docker's apt repository, then
+   `git clone` the repository and copy `deploy/small/` if it isn't committed yet.
+3. **Secrets** are made on the VM and never leave it:
+   `deploy/small/.env` from `.env.example`, with `openssl rand -hex 32` values and
+   `DOMAIN=<ip-with-dashes>.sslip.io`.
+4. **Images** are built on the laptop and shipped (a Maven build doesn't fit 2 GB well):
+   `deploy/small/ship.sh ubuntu@<ip> -i ~/.ssh/<key>`.
+5. **Start:** `docker compose -f deploy/small/compose.yaml --env-file deploy/small/.env up -d`.
+   Caddy gets the certificate by itself.
+6. **Tomorrow's trips:** copy `simulator/target/simulator-0.1.0-SNAPSHOT.jar` and
+   `data/routes/tier_a.jsonl` to the same paths on the VM, then run
+   `deploy/small/publish-tomorrow.sh` once and add its crontab line (22:00 IST). It runs the
+   simulator in a throwaway container on the stack's network, with the token from `.env`.
+
+Measured on the live box: about 320 MB used by the three containers at rest; 3,632 trips
+published in 28 s; a search answers in about 1 s from Bengaluru.
+
+**To update** after a change: run `ship.sh` again, then the `up -d` above (the API restarts; the
+database volume stays).
+
+## Plan A (not used): Oracle Always Free VM
 
 1. **Account and VM** (Harshit): an Oracle Cloud account (card for verification only; stay on
    Always Free, never upgrade). Create an Ampere A1 instance (Ubuntu 24.04, up to 4 OCPU / 24 GB),

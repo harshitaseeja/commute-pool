@@ -15,7 +15,9 @@ Legend: **[A]** assumption about the world or the product, **[D]** design decisi
 1. **Check the traffic factor against Google Maps** (M3, ADR-0013). k = 1.2 is a judgement; the
    check is 10 routes × 6 "depart at" times, protocol in
    `docs/case-studies/bengaluru-traffic-and-roads.md`.
-2. **Deploy.** Nothing is live: every host needs an account in your name (`deploy/README.md`).
+2. **Watch the AWS Free plan.** The demo is live at https://13-236-34-24.sslip.io on an AWS
+   t4g.small (Free plan, Sydney). The plan ends around June 2027 or when the credits run out:
+   check the credits now and then, and move the demo before the end (`deploy/README.md`).
 
 **Product calls made for you**
 
@@ -225,6 +227,25 @@ Legend: **[A]** assumption about the world or the product, **[D]** design decisi
 - **[D] `GET /features` tells the page which optional features are on** (`{"replays": bool}`), so
   the Replay ×10 button shows only where replays exist. Before, it showed everywhere and failed
   with a 404 whose message appeared out of view.
+
+## Deployment (13 December)
+
+- **[D] AWS Free plan, not Oracle:** Oracle's sign-up kept rejecting the address. The Free plan
+  can't be charged until an explicit upgrade, but ends after 6 months or when the $100–200 of
+  credits are used.
+- **[D] t4g.small (2 GB), not m7i-flex.large (8 GB)** (Harshit's pick): credits last the full 6
+  months, at the cost of real footpath walks (no room for GraphHopper; straight line × 1.3).
+- **[A] Sydney, not Mumbai:** the project-based sign-up assigns India to `ap-southeast-2`.
+  Searches still answer in about a second.
+- **[D] `<ip>.sslip.io` as the hostname:** free, no domain to buy, and Let's Encrypt works with it.
+  Moving to another IP changes the name.
+- **[D] Images built on the laptop and shipped over SSH** (`deploy/small/ship.sh`), not built on
+  the 2 GB box.
+- **[D] The nightly "tomorrow" runs from the VM's crontab** (`publish-tomorrow.sh`, the simulator
+  in a throwaway container), so no GitHub secrets are needed and GitHub's 60-day schedule
+  shutoff doesn't apply. The GitHub workflow stays off.
+- **[S] SSH is open only to Harshit's current home IP;** if it changes, SSH times out until the
+  security group is updated.
 
 ## After M5 · Rider UI redesign (ADR-0014)
 
