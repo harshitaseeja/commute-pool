@@ -27,11 +27,12 @@ the new project-based sign-up get one Region from the contact address: India get
 | | |
 |---|---|
 | Machine | t4g.small (2 Arm vCPUs, 2 GB) + 2 GB swap, Ubuntu 24.04, 20 GB gp3, Elastic IP |
-| Cost | ~$15 a month from credits: the full 6 months on $100 |
+| Cost | ~$21 a month from credits in Sydney: t4g.small ~$15.50, the public IPv4 $3.65, 20 GB gp3 ~$1.90. $100 lasts ~4.5 months; the Free plan's activity credits (up to $100 more) stretch it to the full 6 |
 | Stack | `deploy/small/compose.yaml`: Caddy, the API (1 GB cap), Postgres (512 MB cap) |
 | Walking | straight line × 1.3 (no room for GraphHopper) |
 | Hostname | `<ip-with-dashes>.sslip.io`, a free name for any IP; Let's Encrypt works with it |
-| Free plan ends | ~June 2027: move the demo before then, or let it go dark |
+| Free plan ends | ~June 2027, or earlier when the credits run out: move the demo first |
+| Budget | `commute-pool monthly`: $25 a month, emailing at 80% actual and 100% forecast. Exclude the charge type "Credit" (Edit → Filter specific AWS cost dimensions) once Cost Explorer has data, a day after the first usage; until then credits cancel the cost out and it reads ~$0 |
 
 Steps, as done:
 1. **Account** (Harshit): sign up on the Free plan. In EC2: import the SSH public key as a key

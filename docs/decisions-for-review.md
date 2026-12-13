@@ -233,8 +233,10 @@ Legend: **[A]** assumption about the world or the product, **[D]** design decisi
 - **[D] AWS Free plan, not Oracle:** Oracle's sign-up kept rejecting the address. The Free plan
   can't be charged until an explicit upgrade, but ends after 6 months or when the $100–200 of
   credits are used.
-- **[D] t4g.small (2 GB), not m7i-flex.large (8 GB)** (Harshit's pick): credits last the full 6
-  months, at the cost of real footpath walks (no room for GraphHopper; straight line × 1.3).
+- **[D] t4g.small (2 GB), not m7i-flex.large (8 GB)** (Harshit's pick): ~$21 a month in Sydney
+  (instance, public IPv4, disk), so $100 of credits lasts ~4.5 months and the activity credits
+  stretch it to 6. The cost is real footpath walks (no room for GraphHopper; straight line × 1.3).
+  An earlier estimate of ~$15 a month was Mumbai pricing without the IPv4 charge.
 - **[A] Sydney, not Mumbai:** the project-based sign-up assigns India to `ap-southeast-2`.
   Searches still answer in about a second.
 - **[D] `<ip>.sslip.io` as the hostname:** free, no domain to buy, and Let's Encrypt works with it.
